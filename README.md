@@ -1,6 +1,6 @@
 # REALIS == Physics-Engine
 
-**Real-time, Engineered, Advanced Learning, Interactive Simulation**
+**Real-time, , Engineered, Advanced Learning, Interactive Simulation**
 
 A deterministic physics engine built on the principle: **Physics flows one way**
 
