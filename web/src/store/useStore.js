@@ -4,6 +4,11 @@ import { createDefaultScene } from '../types/scene'
 import { sanitizeShape3DTransform, map3DTransformTo2DObject } from '../scene/transform'
 import { nextEntityName, cloneEntity, pruneConstraints, newEntityId, reserveEntityIds, withEntityIdentity } from '../scene/entity'
 import { buildCanonicalScene } from '../scene/buildCanonicalScene'
+import {
+    computeDependencyHashes,
+    computeResultHash,
+    computeStaleDomains
+} from '../scene/versioning'
 import { validateScene } from '../scene/validateScene'
 import { serializeScene, deserializeScene } from '../scene/serialization'
 import { formatDiagnostic, diagnostic, Severity, Category } from '../scene/diagnostics'
@@ -172,11 +177,17 @@ const useStore = create(temporal((set) => ({
             objects: [],
             shapes3D: [],
             constraints: [],
+            forces: [],
+            boundaryConditions: [],
+            meshSettings: null,
             scene: createDefaultScene(),
             history: [],
             historyIndex: -1,
             selectedIds: [],
-            selected3DIds: []
+            selected3DIds: [],
+            dependencyHashes: null,
+            lastProvenance: { domains: {} },
+            staleDomains: { mesh: false, multibody: false, fem: false, reasons: [] }
         });
     },
 
@@ -954,6 +965,9 @@ const useStore = create(temporal((set) => ({
             objects: applied.objects,
             shapes3D: applied.shapes3D,
             constraints: applied.constraints,
+            forces: applied.forces || [],
+            boundaryConditions: applied.boundaryConditions || [],
+            meshSettings: applied.meshSettings ?? null,
             layers: applied.layers.length ? applied.layers : state.layers,
             activeLayerId: applied.activeLayerId ?? state.activeLayerId,
             scene: { ...state.scene, metadata: scene.metadata },
@@ -962,6 +976,9 @@ const useStore = create(temporal((set) => ({
             activeFileId: null,
             history: [],
             historyIndex: -1,
+            dependencyHashes: null,
+            lastProvenance: { domains: {} },
+            staleDomains: { mesh: false, multibody: false, fem: false, reasons: [] },
             sceneDiagnostics: result.diagnostics
         });
 
@@ -998,11 +1015,93 @@ const useStore = create(temporal((set) => ({
     },
 
     /** The canonical scene projected from current state (derived, not stored). */
-    getCanonicalScene: (opts) => buildCanonicalScene(useStore.getState(), opts)
+    getCanonicalScene: (opts) => buildCanonicalScene(useStore.getState(), opts),
+
+    // ── Dependency-Graph SHA-256 Versioning & Selective Staleness (Stage 1) ──
+    projectRevision: 0,
+    dependencyHashes: null,
+    lastProvenance: { domains: {} },
+    staleDomains: { mesh: false, multibody: false, fem: false, reasons: [] },
+    forces: [],
+    boundaryConditions: [],
+    meshSettings: null,
+
+    recordDomainProvenance: (domain, entry = {}) => set((state) => {
+        const currentHashes = state.dependencyHashes || computeDependencyHashes(buildCanonicalScene(state));
+        const snapshotHashes = entry.dependency_hashes || currentHashes;
+        const resultHash = entry.result_hash || computeResultHash(domain, snapshotHashes);
+        const nextProvenance = {
+            domains: {
+                ...(state.lastProvenance?.domains || {}),
+                [domain]: {
+                    ...entry,
+                    dependency_hashes: snapshotHashes,
+                    result_hash: resultHash,
+                    project_revision: entry.project_revision ?? state.projectRevision,
+                    recorded_at: entry.recorded_at || new Date().toISOString()
+                }
+            }
+        };
+        return {
+            dependencyHashes: currentHashes,
+            lastProvenance: nextProvenance,
+            staleDomains: computeStaleDomains(currentHashes, nextProvenance)
+        };
+    }),
+
+    recomputeVersioning: () => {
+        const state = useStore.getState();
+        const nextHashes = computeDependencyHashes(buildCanonicalScene(state));
+        const prevHashes = state.dependencyHashes;
+        const hashesChanged = !prevHashes || Object.keys(nextHashes).some((k) => prevHashes[k] !== nextHashes[k]);
+        const nextRevision = hashesChanged ? state.projectRevision + 1 : state.projectRevision;
+        const nextStale = computeStaleDomains(nextHashes, state.lastProvenance);
+        const prevStale = state.staleDomains;
+        const staleChanged =
+            prevStale.mesh !== nextStale.mesh ||
+            prevStale.multibody !== nextStale.multibody ||
+            prevStale.fem !== nextStale.fem ||
+            prevStale.reasons.length !== nextStale.reasons.length ||
+            prevStale.reasons.some((r, i) => r !== nextStale.reasons[i]);
+
+        if (hashesChanged || staleChanged) {
+            useStore.setState({
+                projectRevision: nextRevision,
+                dependencyHashes: nextHashes,
+                staleDomains: nextStale
+            });
+        }
+        return { projectRevision: nextRevision, dependencyHashes: nextHashes, staleDomains: nextStale };
+    }
 }), {
     partialize: HISTORY_PARTIALIZE,
     equality: (past, current) => JSON.stringify(past) === JSON.stringify(current),
     limit: HISTORY_LIMIT
 }))
+
+// Automatically recompute dependency hashes & selective staleness whenever any
+// engineering slice reference changes (skips render/camera/playback-only updates).
+let _syncingVersioning = false;
+useStore.subscribe((state, prev) => {
+    if (_syncingVersioning) return;
+    if (
+        state.objects === prev.objects &&
+        state.shapes3D === prev.shapes3D &&
+        state.constraints === prev.constraints &&
+        state.materials === prev.materials &&
+        state.simulationSettings === prev.simulationSettings &&
+        state.forces === prev.forces &&
+        state.boundaryConditions === prev.boundaryConditions &&
+        state.meshSettings === prev.meshSettings
+    ) {
+        return;
+    }
+    _syncingVersioning = true;
+    try {
+        state.recomputeVersioning();
+    } finally {
+        _syncingVersioning = false;
+    }
+});
 
 export default useStore

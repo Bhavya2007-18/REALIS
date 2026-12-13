@@ -50,19 +50,19 @@ int main() {
 
     RealisFrameOutput frame = realis_sim_get_frame(sim);
     float expected_y = 10.0f - 0.5f * 9.81f * 1.0f * 1.0f;
-    bool ok = frame.body_count == 1 &&
+    bool ok = frame.body_count == 1u &&
               std::abs(frame.bodies[0].position.y - expected_y) < 0.08f &&
               realis_sim_validate(sim) == 1;
     realis_sim_free_frame(frame);
 
     RealisSimState st = realis_sim_get_state(sim);
-    bool state_ok = st.step_count == 100 && st.state_size == 13;
+    bool state_ok = st.step_count == 100ULL && st.state_size == 13u;
     realis_sim_free_state(st);
 
     // Verify reset does not duplicate bodies
     realis_sim_reset(sim);
     RealisFrameOutput reset_frame = realis_sim_get_frame(sim);
-    bool reset_ok = reset_frame.body_count == 1 &&
+    bool reset_ok = reset_frame.body_count == 1u &&
                     std::abs(reset_frame.bodies[0].position.y - 10.0f) < 1e-4f;
     realis_sim_free_frame(reset_frame);
 

@@ -19,16 +19,16 @@ Engineers currently split design and analysis across disconnected CAD, meshing, 
 ## 2. Strict Scope Split: REALIS v1.0 vs. Post-v1
 
 ### Included in REALIS v1.0 (Stages 1–5)
-- React 19 + Three.js/R3F interactive workspace (`web/`).
+- **Local workstation runtime**: Browser React 19 + Three.js/R3F UI (`web/`) talking to `localhost` FastAPI (`tools/server.py`) with local SQLite job/provenance store and filesystem `data/` artifact cache.
 - Dependency-graph SHA-256 engineering versioning & selective stale-result invalidation.
-- Formal C ABI v2 (`double` solver/reaction contract, error codes, explicit ownership, separated force `[N]` vs. torque `[N·m]` limits).
-- Native C++17 `realis_core` multibody engine (`ctypes` bridge) + double-precision Emscripten/WASM build with automated native/WASM numerical parity tests.
+- Formal **Hybrid C ABI v2** (`double` internal solver, `RealisJointReaction`, energy, time, `RealisSimState`, and single-body `realis_sim_get_body_state_d` V&V queries; `float32` per-body pose arrays in `RealisFrameOutput`; error codes, explicit ownership, separated `max_force_N` `[N]` vs. `max_torque_Nm` `[N·m]`).
+- **Authoritative Solver Policy**: Double-precision Emscripten/WASM (`realis_sim_wasm`) for 60 FPS interactive preview + native C++17 `realis_core` (`realis_sim` via `ctypes`) as the **sole authoritative engine** for reaction-load extraction, FEM handoff, and V&V reports (blocking FEM/V&V if native C++ is absent; Python fallback preview-only with explicit unverified banner), verified via automated native-vs-WASM numerical parity tests (`≤ 1e-8` for `double` reactions/energy, `≤ 1e-5` for `float32` frame poses).
 - Exact 4-body / 4-joint crank–connecting-rod–piston flagship mechanism + 10-benchmark physics verification suite (including separate gear-train benchmark, mass/stiffness-ratio sweep, and scale-normalized equilibrium residuals).
-- Scoped v1 CAD workspace via OpenCASCADE (`OCP`): parameter-driven component generation, STEP import/export, assembly hierarchy, transforms, joint/material authoring, B-Rep validation, and geometry revision tracking.
-- Asynchronous background solver job queue & isolated workers (`CADWorker`, `GmshWorker`, `CalculiXWorker`) with Artifact Store and Provenance Registry.
-- Dedicated Multibody-to-FEM Load-Transfer subsystem (coordinate transformation, bearing-pressure / kinematic-coupling bore distribution, optional quasi-static D'Alembert inertial loads, explicit assumption logging).
+- **Full 2D + 3D v1 CAD parity via `pip`-installable `build123d` (wrapping `cadquery-ocp`/`OCP`)**: parameter-driven mechanical parts, STEP import/export, assembly hierarchy & transforms, joint/material authoring, B-Rep validation, geometry revision tracking, AND **2D canvas engineering units** (`mm`/`m` display, configurable `pixelsPerMetre` defaulting to `1000 px/m = 1 mm/px` with v2 migration support) that auto-extrude closed 2D profiles into `build123d` solids and subtract interior circles as tagged through-hole/pin bores.
+- Asynchronous local SQLite job queue & isolated subprocess workers (`CADWorker`, `GmshWorker` via `pip gmsh`, `CalculiXWorker` via local `ccx.exe` on `PATH`/`REALIS_CCX_PATH`) with Artifact Store and Provenance Registry.
+- **Dual-Mode Multibody-to-FEM Load-Transfer subsystem**: default **Pinned-Bore Quasi-Static** (wristpin constrained, crankpin half-bore cosine bearing pressure + reaction moment) + toggleable **Self-Equilibrated Inertia-Relief** (both bores loaded + D'Alembert inertial body forces + statically determinate 3-2-1 zero-reaction equilibrium check), with explicit assumption logging.
 - Gmsh `C3D10` meshing (`min_jacobian_det`, `min_scaled_jacobian`, `minSICN`) + CalculiX static structural FEM + multi-QoI mesh convergence + Three.js von Mises stress / displacement / static yield safety ratio visualization.
-- Reproducible engineering report exporter + experimental validation data comparison harness (ASME V&V 10-2019 (R2025) & V&V 20-2009 (R2021) taxonomy: Code Verification vs. Solution Verification vs. Physical Validation).
+- **Mandatory v1.0 Physical Validation Policy (ASME V&V 10-2019 (R2025))**: Requires an **instrumented physical crank-slider test rig** (measuring crank position, piston displacement, motor torque, connecting-rod strain, and direct reaction loads where feasible; calibrated sensors, repeatability/Type A uncertainty, measurement uncertainty `u_D`, independent validation runs separate from calibration, documented acceptance criteria), developed alongside the experimental validation comparison harness tested on published datasets. All validation results bind to exact geometry/material/operating-condition/solver SHA-256 hashes; user designs outside the validated envelope are explicitly marked **unvalidated**; reports never claim universal validation or certification.
 
 ### Explicitly Deferred to Post-v1 (Stage 6+)
 - Full CFD / OpenFOAM (requires dedicated turbulence, boundary-condition, meshing, and convergence engineering—not a turnkey plugin).
@@ -104,9 +104,10 @@ typedef struct {
 } RealisJointReaction;
 ```
 
+- **Hybrid Precision Boundary:** Internal solver state, `RealisJointReaction`, energy, time, `RealisSimState`, and `realis_sim_get_body_state_d` use `double` (`float64`); per-body pose arrays in `RealisFrameOutput` stay `float32` for compact streaming buffers.
 - **Actuator Unit Separation:** Linear/prismatic constraints expose `double max_force_N` (impulse clamp `J_max = max_force_N * dt` in `N·s`); revolute/rotational constraints expose `double max_torque_Nm` (angular impulse clamp `L_max = max_torque_Nm * dt` in `N·m·s`). Generic untyped `max_force` is retired.
 - **Memory & Threading Rules:** Every `realis_sim_get_*` allocating buffers has a paired `realis_sim_free_*`; returned pointers remain valid until freed by caller; each `RealisSim*` handle is single-thread affine (distinct instances are independent and thread-safe).
-- **Native / WASM Parity:** Both native shared library (`realis_sim`) and WASM (`realis_sim_wasm`, compiled with IEEE 754 `f64` double support) are tested automatically for numerical agreement within documented tolerances.
+- **Native / WASM Parity & Authority:** `realis_sim_wasm` (`f64`) drives 60 FPS interactive preview; native `realis_sim` (`ctypes`) is the sole authoritative engine for reaction-load extraction, FEM handoff, and V&V reports (FEM/V&V fail explicitly if native C++ is unavailable; Python fallback is preview-only with an unverified banner). Automated parity tests enforce `≤ 1e-8` on `double` reactions/energy and `≤ 1e-5` on `float32` poses.
 
 ### 3.4 Canonical v1 Flagship Mechanism: Crank–Connecting-Rod–Piston
 Exact 1-DOF articulated closed-loop topology:
@@ -118,9 +119,9 @@ Exact 1-DOF articulated closed-loop topology:
 | `Piston` | ConnectingRod ↔ Piston | **Revolute** (wristpin at rod length `l`) |
 | `Piston` | Ground ↔ Piston | **Prismatic** (slider along cylinder axis `X`) |
 
-### 3.5 Multibody-to-FEM Load-Transfer Subsystem (P0)
+### 3.5 Dual-Mode Multibody-to-FEM Load-Transfer Subsystem (P0)
 ```
-Multibody Engine (Reaction Force & Torque Time History per Joint)
+Multibody Engine (Native C++ Reaction Force & Torque Time History per Joint)
         ↓
 Critical Load-Case Selection (Crank Angle θ, Time t, Peak Axial/Bending Cases)
         ↓
@@ -128,9 +129,14 @@ Coordinate Transformation (World Frame → Component Local CAD Frame)
         ↓
 Physical Joint Interface Model (Bore Cylindrical Surface IDs from Topology Hash)
         ↓
-Bearing Pressure / Kinematic Coupling Distribution (Half-Bore Cosine Pressure + Moment)
-        ↓
-Optional Quasi-Static Inertial Body Load (D'Alembert -ρ·a_cm, -α × r)
+Select Load-Transfer Mode:
+  ├── [Default] Pinned-Bore Quasi-Static:
+  │     Small-end wristpin constrained (kinematic coupling / pinned support),
+  │     Big-end crankpin loaded with half-bore cosine bearing pressure + moment
+  └── [Toggleable] Self-Equilibrated Inertia-Relief:
+        Both bores loaded with half-bore cosine bearing pressures + moments +
+        D'Alembert inertial body forces (-ρ·a_cm, -α × r) +
+        statically determinate 3-2-1 weak springs (verifying near-zero reaction R_spring < 1e-4)
         ↓
 CalculiX .inp Boundary Conditions & Load Deck (with Explicit Assumption Metadata)
 ```
@@ -164,11 +170,12 @@ Solver Orchestrator ──► Provenance Registry & SHA-256 Artifact Store
 ---
 
 ## 5. REALIS v1.0 Definition of Done
-1. Crank-slider analytical kinematics (`x(θ)`, `ẋ(θ)`, `ẍ(θ)`, stroke `2r`) pass documented tolerances.
-2. Native (`ctypes`) and WASM (`f64`) outputs agree within documented numerical parity tolerances.
-3. Scale-normalized force and moment equilibrium residuals pass (`R_F`, `R_M` within tolerance).
+1. Crank-slider analytical kinematics (`x(θ)`, `ẋ(θ)`, `ẍ(θ)`, stroke `2r`) pass documented tolerances (2D auto-extruded and 3D parametric assemblies).
+2. Native (`ctypes`) and WASM (`f64`) outputs agree within documented numerical parity tolerances (`≤ 1e-8` double reactions/energy; `≤ 1e-5` float32 poses).
+3. Scale-normalized force and moment equilibrium residuals pass (`R_F`, `R_M` within tolerance); FEM/V&V refuse unverified fallback solvers.
 4. Joint constraint drift stays bounded across mass-ratio and stiffness-ratio sweeps.
 5. Gmsh `C3D10` mesh quality checks (`min_jacobian_det > 0`, `min_scaled_jacobian`, `minSICN`) pass.
-6. CalculiX FEM passes cantilever benchmark and multi-QoI mesh convergence (displacement, strain energy, non-singular probe stress, equilibrium).
+6. CalculiX FEM passes cantilever benchmark, both load-transfer modes (Pinned-Bore Quasi-Static default + Self-Equilibrated Inertia-Relief), and multi-QoI mesh convergence (displacement, strain energy, non-singular probe stress, equilibrium).
 7. Selective dependency-graph invalidation marks affected results stale after geometry, material, or load changes while preserving unaffected artifacts.
-8. Every exported engineering report records solver versions, SHA-256 input/dependency hashes, load-transfer assumptions, convergence metrics, and explicit limitations.
+8. Physical validation against calibrated, repeatable, independent runs of the instrumented crank-slider test rig (crank position, piston displacement, motor torque, connecting-rod strain, and reaction loads where feasible) passes documented ASME V&V 10 acceptance criteria within its validated envelope, and user designs outside that envelope are explicitly marked **unvalidated**.
+9. Every exported engineering report records solver versions, SHA-256 input/dependency hashes, load-transfer assumptions, convergence metrics, validation envelope status, and explicit non-certification limitations.

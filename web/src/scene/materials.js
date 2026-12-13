@@ -46,71 +46,85 @@ export const MATERIAL_LIBRARY = Object.freeze({
   custom: {
     name: 'Custom',
     density: 1000, restitution: 0.50, static_friction: 0.30, dynamic_friction: 0.30,
+    youngs_modulus_pa: 200e9, poissons_ratio: 0.30, yield_strength_pa: 250e6,
     color: '#3b82f6', roughness: 0.5, metalness: 0.1
   },
   steel: {
     name: 'Steel',
     density: 7850, restitution: 0.20, static_friction: 0.40, dynamic_friction: 0.30,
+    youngs_modulus_pa: 205e9, poissons_ratio: 0.29, yield_strength_pa: 310e6,
     color: '#9ca3af', roughness: 0.4, metalness: 0.9
   },
   structural_steel: {
     name: 'Structural Steel',
     density: 7850, restitution: 0.15, static_friction: 0.45, dynamic_friction: 0.35,
+    youngs_modulus_pa: 200e9, poissons_ratio: 0.26, yield_strength_pa: 250e6,
     color: '#eab308', roughness: 0.7, metalness: 0.8
   },
   stainless_steel: {
     name: 'Stainless Steel',
     density: 8000, restitution: 0.25, static_friction: 0.35, dynamic_friction: 0.25,
+    youngs_modulus_pa: 193e9, poissons_ratio: 0.29, yield_strength_pa: 215e6,
     color: '#d4d4d8', roughness: 0.25, metalness: 0.95
   },
   cast_iron: {
     name: 'Cast Iron',
     density: 7200, restitution: 0.10, static_friction: 0.30, dynamic_friction: 0.25,
+    youngs_modulus_pa: 110e9, poissons_ratio: 0.26, yield_strength_pa: 140e6,
     color: '#4b5563', roughness: 0.6, metalness: 0.6
   },
   aluminum: {
     name: 'Aluminium',
     density: 2700, restitution: 0.25, static_friction: 0.25, dynamic_friction: 0.18,
+    youngs_modulus_pa: 69e9, poissons_ratio: 0.33, yield_strength_pa: 276e6,
     color: '#d1d5db', roughness: 0.3, metalness: 0.8
   },
   titanium: {
     name: 'Titanium',
     density: 4500, restitution: 0.30, static_friction: 0.35, dynamic_friction: 0.30,
+    youngs_modulus_pa: 114e9, poissons_ratio: 0.34, yield_strength_pa: 880e6,
     color: '#e5e7eb', roughness: 0.2, metalness: 0.8
   },
   copper: {
     name: 'Copper',
     density: 8960, restitution: 0.20, static_friction: 0.45, dynamic_friction: 0.35,
+    youngs_modulus_pa: 117e9, poissons_ratio: 0.34, yield_strength_pa: 70e6,
     color: '#c2703f', roughness: 0.35, metalness: 0.9
   },
   concrete: {
     name: 'Concrete',
     density: 2400, restitution: 0.15, static_friction: 0.70, dynamic_friction: 0.60,
+    youngs_modulus_pa: 30e9, poissons_ratio: 0.20, yield_strength_pa: 30e6,
     color: '#a8a29e', roughness: 0.95, metalness: 0.0
   },
   glass: {
     name: 'Glass',
     density: 2500, restitution: 0.40, static_friction: 0.40, dynamic_friction: 0.35,
+    youngs_modulus_pa: 70e9, poissons_ratio: 0.22, yield_strength_pa: 50e6,
     color: '#bae6fd', roughness: 0.05, metalness: 0.0
   },
   wood: {
     name: 'Wood',
     density: 700, restitution: 0.40, static_friction: 0.50, dynamic_friction: 0.40,
+    youngs_modulus_pa: 11e9, poissons_ratio: 0.35, yield_strength_pa: 40e6,
     color: '#b45309', roughness: 0.85, metalness: 0.0
   },
   plastic: {
     name: 'Plastic (ABS)',
     density: 1040, restitution: 0.60, static_friction: 0.30, dynamic_friction: 0.25,
+    youngs_modulus_pa: 2.3e9, poissons_ratio: 0.35, yield_strength_pa: 40e6,
     color: '#3b82f6', roughness: 0.8, metalness: 0.1
   },
   rubber: {
     name: 'Rubber',
     density: 1100, restitution: 0.85, static_friction: 0.90, dynamic_friction: 0.80,
+    youngs_modulus_pa: 0.05e9, poissons_ratio: 0.48, yield_strength_pa: 15e6,
     color: '#1f2937', roughness: 0.95, metalness: 0.0
   },
   ice: {
     name: 'Ice',
     density: 917, restitution: 0.10, static_friction: 0.05, dynamic_friction: 0.02,
+    youngs_modulus_pa: 9.3e9, poissons_ratio: 0.33, yield_strength_pa: 5e6,
     color: '#e0f2fe', roughness: 0.15, metalness: 0.0
   }
 });

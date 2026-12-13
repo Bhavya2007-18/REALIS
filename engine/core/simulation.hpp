@@ -6,30 +6,31 @@
 #include <cstdint>
 #include "system.hpp"
 #include "timestep.hpp"
+#include "../math/real.hpp"
 #include "../math/vec3.hpp"
 
 namespace realis {
 
 struct SimulationConfig {
-    float dt = 0.01f;
+    Real dt = 0.01;
     int sub_steps = 1;
     bool fixed_timestep = true;
-    float max_dt = 0.1f;
+    Real max_dt = 0.1;
     std::string integrator = "semi_implicit_euler";
-    Vec3 gravity = {0, -9.81f, 0};
+    Vec3 gravity = {0.0, -9.81, 0.0};
     bool enable_collision = true;
     bool enable_constraints = true;
     int constraint_iterations = 20;
-    float baumgarte_beta = 0.2f;
-    float penetration_slop = 0.005f;
-    float max_correction = 0.1f;
+    Real baumgarte_beta = 0.2;
+    Real penetration_slop = 0.005;
+    Real max_correction = 0.1;
 };
 
 struct SimulationState {
-    float time = 0;
+    Real time = 0.0;
     uint64_t step_count = 0;
     bool paused = false;
-    std::vector<float> system_state;
+    std::vector<Real> system_state;
     std::vector<std::string> warnings;
 };
 
@@ -45,7 +46,7 @@ public:
 
     virtual bool initialize(const SimulationConfig& config) = 0;
     virtual void step() = 0;
-    virtual void step(float dt) = 0;
+    virtual void step(Real dt) = 0;
     virtual void reset() = 0;
     virtual void pause() = 0;
     virtual void resume() = 0;
@@ -60,11 +61,11 @@ public:
     virtual void set_config(const SimulationConfig& config) = 0;
     virtual SimulationConfig get_config() const = 0;
 
-    virtual float compute_energy() const = 0;
+    virtual Real compute_energy() const = 0;
     virtual bool validate() const = 0;
     virtual std::vector<std::string> get_warnings() const = 0;
 };
 
 using SimPtr = std::shared_ptr<ISimulation>;
 
-}
+} // namespace realis

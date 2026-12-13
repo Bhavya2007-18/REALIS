@@ -1,13 +1,13 @@
-
 #pragma once
-#include <vector>
+#include "../math/real.hpp"
 #include "rigid_body.hpp"
+#include <vector>
 
 namespace realis {
 
 class ForceGenerator {
 public:
-    virtual void update_force(RigidBody* body, float dt) = 0;
+    virtual void update_force(RigidBody* body, Real dt) = 0;
     virtual ~ForceGenerator() = default;
 };
 
@@ -23,7 +23,7 @@ public:
     void add(RigidBody* body, ForceGenerator* fg);
     void remove(RigidBody* body, ForceGenerator* fg);
     void clear();
-    void update_forces(float dt);
+    void update_forces(Real dt);
 };
 
-} 
+} // namespace realis

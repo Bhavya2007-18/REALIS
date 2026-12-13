@@ -50,13 +50,20 @@ export function canonicalEarthGravity() {
 }
 
 /**
- * Pixels per metre used when projecting 2D pixel-space drafts into the
- * canonical metre-based scene. 2D drafts are authored at roughly 100px per
- * "unit", so 100 px/m keeps exported scenes at human scale instead of
- * kilometre-sized. Recorded explicitly in the scene so the choice is visible
- * and reversible rather than implicit.
+ * Engineering pixels-per-metre default for 2D CAD drafting (1000 px/m = 1 mm/px).
+ * Saved v2 scenes carrying their own `units.pixelsPerMetre` (e.g. legacy 100 px/m)
+ * preserve their recorded scale automatically on import.
  */
-export const DEFAULT_PIXELS_PER_METRE = 100;
+export const DEFAULT_PIXELS_PER_METRE = 1000;
+export const LEGACY_V2_PIXELS_PER_METRE = 100;
+
+/** Format metres as human-readable mm or m engineering string. */
+export function formatEngineeringLength(metres) {
+  if (!Number.isFinite(metres)) return '0 mm';
+  return Math.abs(metres) < 1.0
+    ? `${(metres * 1000).toFixed(1)} mm`
+    : `${metres.toFixed(3)} m`;
+}
 
 /** Degrees → radians. */
 export function degreesToRadians(deg) {

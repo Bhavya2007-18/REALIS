@@ -22,17 +22,14 @@ class ConstantGravity : public ForceGenerator {
 
 public:
   ConstantGravity(const Vec3 &g) : gravity(g) {}
-  void update_force(RigidBody *body, float ) override {
-    
+  void update_force(RigidBody *body, Real) override {
     body->apply_force(gravity * body->mass);
   }
 };
 
-
-
 struct SpringForce : public ForceGenerator {
-  float k = 1.0f;
-  void update_force(RigidBody *body, float ) override {
+  Real k = 1.0;
+  void update_force(RigidBody *body, Real) override {
     body->apply_force(body->position * -k);
   }
 };

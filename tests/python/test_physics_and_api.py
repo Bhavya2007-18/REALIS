@@ -4,11 +4,21 @@ Run from repository root:
     python -m unittest discover -s tests/python -v
 """
 
+import ctypes
 import math
 import unittest
 
 from tools.physics import simulate, compute_energy
-from tools.cpp_bridge import is_cpp_available, simulate_cpp
+from tools.cpp_bridge import (
+    REALIS_C_ABI_VERSION,
+    RealisApiInfo,
+    RealisBodyStateD,
+    RealisConstraintDef,
+    RealisJointReaction,
+    cpp_api_info,
+    is_cpp_available,
+    simulate_cpp,
+)
 
 
 def _make_body(
@@ -139,9 +149,29 @@ class TestPythonReferencePhysics(unittest.TestCase):
         final_b = res["frames"][-1]["states"][0]
         self.assertLess(abs(final_b["position"]["y"]), 0.05)
 
+    def test_c_abi_v2_ctypes_struct_contracts(self):
+        self.assertEqual(REALIS_C_ABI_VERSION, 2)
+        self.assertEqual(ctypes.sizeof(RealisApiInfo), 12)
+        cdef = RealisConstraintDef(
+            struct_size=ctypes.sizeof(RealisConstraintDef),
+            max_force_N=250.0,
+            max_torque_Nm=40.0,
+            target_linear_velocity_mps=1.5,
+            target_angular_velocity_rad_s=10.0,
+        )
+        self.assertEqual(cdef.struct_size, ctypes.sizeof(RealisConstraintDef))
+        self.assertEqual(cdef.max_force_N, 250.0)
+        self.assertEqual(cdef.max_torque_Nm, 40.0)
+        self.assertGreater(ctypes.sizeof(RealisBodyStateD), 0)
+        self.assertGreater(ctypes.sizeof(RealisJointReaction), 0)
+
     def test_cpp_bridge_parity_when_library_built(self):
         if not is_cpp_available():
             self.skipTest("Native realis_sim shared library not yet built")
+        info = cpp_api_info()
+        self.assertIsNotNone(info)
+        self.assertEqual(info["abi_version"], 2)
+        self.assertEqual(info["precision_bits"], 64)
         ball = _make_body("ball", gtype="sphere", pos=(0.0, 10.0, 0.0), dim=(1.0, 1.0, 1.0), mass=1.0)
         py_res = simulate([ball], time_step=0.01, duration=1.0, gravity=(0.0, -9.81, 0.0), sub_steps=4)
         cpp_res = simulate_cpp([ball], time_step=0.01, duration=1.0, gravity=(0.0, -9.81, 0.0), sub_steps=4)

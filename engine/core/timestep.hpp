@@ -1,19 +1,19 @@
-
 #pragma once
+#include "../math/real.hpp"
 
 namespace realis {
 
 class Timestep {
 public:
-    float dt;
-    float current_time;
-    
-    Timestep(float dt = 0.01f);
-    
+    Real dt;
+    Real current_time;
+
+    explicit Timestep(Real dt = 0.01);
+
     void advance();
-    float get_dt() const;
-    float get_current_time() const;
+    Real get_dt() const;
+    Real get_current_time() const;
     void reset();
 };
 
-} 
+} // namespace realis

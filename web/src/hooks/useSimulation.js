@@ -7,6 +7,9 @@
 import { useState, useCallback } from 'react';
 import useStore from '../store/useStore';
 import { buildSimulationPayload } from '../scene/buildSimulationPayload.js';
+import { buildCanonicalScene } from '../scene/buildCanonicalScene.js';
+import { computeDependencyHashes, computeResultHash } from '../scene/versioning.js';
+import { runWasmSimulation } from '../services/wasmBridge.js';
 
 export { buildSimulationPayload };
 
@@ -22,6 +25,7 @@ export function useSimulation() {
   const setSimulationState = useStore(s => s.setSimulationState);
   const addEnergySnapshot = useStore(s => s.addEnergySnapshot);
   const clearEnergyHistory = useStore(s => s.clearEnergyHistory);
+  const recordDomainProvenance = useStore(s => s.recordDomainProvenance);
 
   const runSimulation = useCallback(async ({ duration = 3.0, autoPlay = true, injectShapes, injectConstraints, backend = 'auto' } = {}) => {
     const state = useStore.getState();
@@ -29,6 +33,16 @@ export function useSimulation() {
     const liveObjects = state.objects ?? [];
     const liveConstraints = injectConstraints ?? state.constraints ?? [];
     const liveSettings = state.simulationSettings || {};
+
+    const canonicalSnapshot = buildCanonicalScene({
+      ...state,
+      shapes3D: liveShapes3D,
+      objects: liveObjects,
+      constraints: liveConstraints,
+      simulationSettings: liveSettings,
+    });
+    const runHashes = computeDependencyHashes(canonicalSnapshot);
+    const runRevision = state.projectRevision ?? 0;
 
     const request = buildSimulationPayload({
       shapes3D: liveShapes3D,
@@ -49,18 +63,23 @@ export function useSimulation() {
     clearEnergyHistory();
 
     try {
-      const res = await fetch(`${API_BASE}/simulate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(request),
-      });
+      let data;
+      if (backend === 'wasm' || backend === 'wasm_live') {
+        data = await runWasmSimulation(request);
+      } else {
+        const res = await fetch(`${API_BASE}/simulate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(request),
+        });
 
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.detail || `Simulation failed: ${res.status}`);
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || `Simulation failed: ${res.status}`);
+        }
+
+        data = await res.json();
       }
-
-      const data = await res.json();
       const frames = data.frames ?? [];
       const engineUsed = data.engine_used || 'backend';
       const energyDrift = Number.isFinite(data.energy_drift) ? data.energy_drift : 0;
@@ -112,6 +131,7 @@ export function useSimulation() {
 
       const lastFrame = frames[frames.length - 1];
       if (lastFrame) {
+        const resultHash = computeResultHash('multibody', runHashes);
         setSimulationState({
           time: lastFrame.time,
           energy: data.energy
@@ -124,6 +144,15 @@ export function useSimulation() {
           energyDrift,
           engineUsed,
           warnings,
+          dependencyHashes: runHashes,
+          resultHash,
+          projectRevision: runRevision,
+        });
+        recordDomainProvenance('multibody', {
+          dependency_hashes: runHashes,
+          result_hash: resultHash,
+          project_revision: runRevision,
+          engine_used: engineUsed,
         });
       }
 
@@ -181,6 +210,15 @@ export function useSimulation() {
           energyDrift: null,
           engineUsed: 'client_offline_fallback',
           warnings: [`Backend unreachable (${err.message}); showing unverified local fallback.`],
+          dependencyHashes: runHashes,
+          resultHash: computeResultHash('multibody', runHashes),
+          projectRevision: runRevision,
+        });
+        recordDomainProvenance('multibody', {
+          dependency_hashes: runHashes,
+          result_hash: computeResultHash('multibody', runHashes),
+          project_revision: runRevision,
+          engine_used: 'client_offline_fallback',
         });
         setSimError(`Backend unreachable (${err.message}); running unverified local fallback.`);
         if (autoPlay && frames.length > 0) setIsPlaying(true);
@@ -192,7 +230,7 @@ export function useSimulation() {
       setIsSimulating(false);
     }
   }, [setSimulationFrames, setCurrentFrameIndex, setIsPlaying, setSimulationState,
-      addEnergySnapshot, clearEnergyHistory]);
+      addEnergySnapshot, clearEnergyHistory, recordDomainProvenance]);
 
   return { runSimulation, isSimulating, simError };
 }

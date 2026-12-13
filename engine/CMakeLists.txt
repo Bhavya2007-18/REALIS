@@ -137,6 +137,38 @@ add_executable(test_c_api ../tests/verification/test_c_api.cpp)
 target_link_libraries(test_c_api PRIVATE realis_c_api)
 add_test(NAME verification_c_api COMMAND test_c_api)
 
+add_executable(test_c_api_v2 ../tests/verification/test_c_api_v2.cpp)
+target_link_libraries(test_c_api_v2 PRIVATE realis_c_api)
+add_test(NAME verification_c_api_v2 COMMAND test_c_api_v2)
+
+add_executable(test_conditioning_sweep ../tests/regression/test_conditioning_sweep.cpp)
+target_link_libraries(test_conditioning_sweep PRIVATE realis_core)
+add_test(NAME regression_conditioning_sweep COMMAND test_conditioning_sweep)
+
+add_executable(verify_gear_train ../tests/verification/verify_gear_train.cpp)
+target_link_libraries(verify_gear_train PRIVATE realis_core)
+add_test(NAME verify_gear_train COMMAND verify_gear_train)
+
+add_executable(verify_crank_slider ../tests/verification/verify_crank_slider.cpp)
+target_link_libraries(verify_crank_slider PRIVATE realis_core)
+add_test(NAME verify_crank_slider COMMAND verify_crank_slider)
+
+add_executable(verify_pendulum ../tests/verification/verify_pendulum.cpp)
+target_link_libraries(verify_pendulum PRIVATE realis_core)
+add_test(NAME verify_pendulum COMMAND verify_pendulum)
+
+add_executable(verify_double_pendulum ../tests/verification/verify_double_pendulum.cpp)
+target_link_libraries(verify_double_pendulum PRIVATE realis_core)
+add_test(NAME verify_double_pendulum COMMAND verify_double_pendulum)
+
+add_executable(verify_angular_momentum ../tests/verification/verify_angular_momentum.cpp)
+target_link_libraries(verify_angular_momentum PRIVATE realis_core)
+add_test(NAME verify_angular_momentum COMMAND verify_angular_momentum)
+
+add_executable(test_sat_angular_collision ../tests/physics/test_sat_angular_collision.cpp)
+target_link_libraries(test_sat_angular_collision PRIVATE realis_core)
+add_test(NAME physics_sat_angular_collision COMMAND test_sat_angular_collision)
+
 # Emscripten/WASM Build Target
 if(EMSCRIPTEN)
     add_executable(realis_sim_wasm simulation/simulation_c_api.cpp)
@@ -145,13 +177,14 @@ if(EMSCRIPTEN)
         OUTPUT_NAME "realis_sim"
         SUFFIX ".js"
     )
-    set(REALIS_WASM_EXPORTS "['_realis_sim_create','_realis_sim_destroy','_realis_sim_initialize','_realis_sim_step','_realis_sim_step_dt','_realis_sim_reset','_realis_sim_pause','_realis_sim_resume','_realis_sim_is_paused','_realis_sim_get_state','_realis_sim_free_state','_realis_sim_set_state','_realis_sim_add_body','_realis_sim_remove_body','_realis_sim_add_constraint','_realis_sim_remove_constraint','_realis_sim_clear','_realis_sim_get_frame','_realis_sim_free_frame','_realis_sim_apply_force','_realis_sim_apply_torque','_realis_sim_set_velocity','_realis_sim_set_angular_velocity','_realis_sim_has_body','_realis_sim_compute_energy','_realis_sim_validate']")
+    set(REALIS_WASM_EXPORTS "['_malloc','_free','_realis_sim_get_api_info','_realis_sim_get_api_info_out','_realis_sim_sizeof_constraint_def','_realis_sim_sizeof_body_state_d','_realis_sim_create','_realis_sim_destroy','_realis_sim_initialize','_realis_sim_step','_realis_sim_step_checked','_realis_sim_step_dt','_realis_sim_reset','_realis_sim_pause','_realis_sim_resume','_realis_sim_is_paused','_realis_sim_get_state','_realis_sim_free_state','_realis_sim_set_state','_realis_sim_add_body','_realis_sim_remove_body','_realis_sim_add_constraint','_realis_sim_remove_constraint','_realis_sim_clear','_realis_sim_get_frame','_realis_sim_get_frame_out','_realis_sim_free_frame','_realis_sim_free_frame_ptr','_realis_sim_get_body_state_d','_realis_sim_get_reactions','_realis_sim_free_reactions','_realis_sim_apply_force','_realis_sim_apply_torque','_realis_sim_set_velocity','_realis_sim_set_angular_velocity','_realis_sim_has_body','_realis_sim_compute_energy','_realis_sim_validate']")
     target_link_options(realis_sim_wasm PRIVATE
         -sEXPORTED_FUNCTIONS=${REALIS_WASM_EXPORTS}
-        -sEXPORTED_RUNTIME_METHODS="['ccall','cwrap','HEAPF32','HEAPU8','malloc','free']"
+        -sEXPORTED_RUNTIME_METHODS="['ccall','cwrap','HEAP32','HEAPU32','HEAPF32','HEAPF64','HEAPU8']"
         -sMODULARIZE=1
+        -sEXPORT_ES6=1
         -sEXPORT_NAME="createRealisSim"
-        -sENVIRONMENT="web"
+        -sENVIRONMENT="web,worker,node"
         -sALLOW_MEMORY_GROWTH=1
         -sINITIAL_MEMORY=64MB
         -sNO_EXIT_RUNTIME=1

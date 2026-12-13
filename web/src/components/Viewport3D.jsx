@@ -9,6 +9,8 @@ import useStore from '../store/useStore';
 import { createThreeShapeFrom2D } from '../utils/geometryHelpers';
 import WaterSurface from './WaterSurface';
 import VectorOverlay from './VectorOverlay';
+import JointGizmos from './JointGizmos';
+import StaleBanner from './StaleBanner';
 
 function Loader() {
   const { progress } = useProgress()
@@ -827,6 +829,7 @@ export default function Viewport3D({ objects, renderBodies }) {
                 <CollisionMarker key={`contact-${idx}`} contact={contact} />
             ))}
 
+            <JointGizmos />
             <VectorOverlay />
 
             <OrbitControls makeDefault />
@@ -837,6 +840,9 @@ export default function Viewport3D({ objects, renderBodies }) {
 
             <CameraRig objects={visibleObjects} shapes3D={visibleShapes3D} disabled={isPlaying} />
         </Canvas>
+        <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-20">
+            <StaleBanner />
+        </div>
         </div>
     );
 }

@@ -8,11 +8,19 @@ import sys
 
 try:
     from tools.sketch_ai.api import router as sketch_router
-    from tools.cpp_bridge import is_cpp_available, cpp_library_path, simulate_cpp
+    from tools.cad.api import cad_router
+    from tools.cad.ocp_service import cad_kernel_info
+    from tools.solvers.api import solvers_router
+    from tools.vv.api import vv_router
+    from tools.cpp_bridge import is_cpp_available, cpp_library_path, cpp_api_info, simulate_cpp
 except ImportError:
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from tools.sketch_ai.api import router as sketch_router
-    from tools.cpp_bridge import is_cpp_available, cpp_library_path, simulate_cpp
+    from tools.cad.api import cad_router
+    from tools.cad.ocp_service import cad_kernel_info
+    from tools.solvers.api import solvers_router
+    from tools.vv.api import vv_router
+    from tools.cpp_bridge import is_cpp_available, cpp_library_path, cpp_api_info, simulate_cpp
 
 # Ensure REALIS root is in scope for core.ai_import
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -38,6 +46,9 @@ app.add_middleware(
 )
 
 app.include_router(sketch_router)
+app.include_router(cad_router)
+app.include_router(solvers_router)
+app.include_router(vv_router)
 
 
 class Vector3(BaseModel):
@@ -91,6 +102,10 @@ class PhysicsConstraint(BaseModel):
     motor_enabled: bool = False
     target_velocity: float = 0.0
     max_force: float = 1000.0
+    target_linear_velocity_mps: Optional[float] = None
+    max_force_N: Optional[float] = None
+    target_angular_velocity_rad_s: Optional[float] = None
+    max_torque_Nm: Optional[float] = None
 
 
 class SimulationRequest(BaseModel):
@@ -103,6 +118,15 @@ class SimulationRequest(BaseModel):
     sub_steps: int = 4
     air_resistance: float = 0.0
     backend: str = "auto"  # "auto" | "cpp" | "python"
+    require_authoritative: bool = False
+
+
+class JointReactionModel(BaseModel):
+    joint_id: int = 0
+    id: str = ""
+    force_N: Vector3
+    torque_Nm: Vector3
+    constraint_error: float = 0.0
 
 
 class ObjectState(BaseModel):
@@ -124,6 +148,7 @@ class SimulationFrame(BaseModel):
     time: float
     states: List[ObjectState]
     contacts: List[ContactPoint] = []
+    reactions: List[JointReactionModel] = []
     energy: Optional[Dict[str, float]] = None
 
 
@@ -131,6 +156,7 @@ class SimulationResponse(BaseModel):
     frames: List[SimulationFrame]
     energy_drift: float
     engine_used: str = "python_reference_v0.2"
+    abi_info: Optional[Dict[str, int]] = None
     energy: Optional[Dict[str, float]] = None
     warnings: List[str] = []
 
@@ -172,6 +198,8 @@ def health_check():
         "engine": "cpp_realis_core" if cpp_ok else "python_reference_v0.2",
         "cpp_engine_available": cpp_ok,
         "cpp_library_path": cpp_library_path(),
+        "cpp_abi_info": cpp_api_info(),
+        "cad_kernel": cad_kernel_info(),
         "available_backends": ["cpp", "python"] if cpp_ok else ["python"],
         "physics_enabled": True,
         "sketch_pipeline": "local-opencv",
@@ -220,6 +248,10 @@ def _to_dict_constraints(req: SimulationRequest) -> List[Dict[str, Any]]:
             "motor_enabled": con.motor_enabled,
             "target_velocity": con.target_velocity,
             "max_force": con.max_force,
+            "target_linear_velocity_mps": con.target_linear_velocity_mps,
+            "max_force_N": con.max_force_N,
+            "target_angular_velocity_rad_s": con.target_angular_velocity_rad_s,
+            "max_torque_Nm": con.max_torque_Nm,
         })
     return out
 
@@ -238,10 +270,26 @@ def run_simulation(req: SimulationRequest):
         and req.point_gravity is None
     )
 
-    if backend_pref == "cpp" and not is_cpp_available():
+    if req.require_authoritative:
+        if backend_pref == "python":
+            raise HTTPException(
+                status_code=400,
+                detail="Authoritative runs cannot use Python reference fallback; native C++ backend is required.",
+            )
+        if not is_cpp_available():
+            raise HTTPException(
+                status_code=503,
+                detail="Authoritative native C++ backend (realis_sim ABI v2) is required but not built.",
+            )
+        if req.point_gravity is not None:
+            raise HTTPException(
+                status_code=400,
+                detail="Authoritative native C++ backend does not support point_gravity.",
+            )
+    elif backend_pref == "cpp" and not is_cpp_available():
         raise HTTPException(
             status_code=503,
-            detail="C++ backend requested but realis_sim shared library is not built.",
+            detail="C++ backend requested but realis_sim shared library (ABI v2) is not built.",
         )
 
     try:
@@ -283,10 +331,21 @@ def run_simulation(req: SimulationRequest):
                 ContactPoint(id_a=c["id_a"], id_b=c["id_b"], point=c["point"])
                 for c in f.get("contacts", [])
             ]
+            reactions = [
+                JointReactionModel(
+                    joint_id=int(r.get("joint_id", 0)),
+                    id=str(r.get("id", "")),
+                    force_N=Vector3(**r["force_N"]),
+                    torque_Nm=Vector3(**r["torque_Nm"]),
+                    constraint_error=float(r.get("constraint_error", 0.0)),
+                )
+                for r in f.get("reactions", [])
+            ]
             frames.append(SimulationFrame(
                 time=f["time"],
                 states=states,
                 contacts=contacts,
+                reactions=reactions,
                 energy=f.get("energy"),
             ))
 
@@ -321,6 +380,7 @@ def run_simulation(req: SimulationRequest):
             frames=frames,
             energy_drift=float(result.get("energy_drift", 0.0)),
             engine_used=engine_used,
+            abi_info=result.get("abi_info"),
             energy=result.get("energy"),
             warnings=warnings,
         )

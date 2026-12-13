@@ -2,6 +2,7 @@
 
 
 #pragma once
+#include <algorithm>
 #include <cmath>
 #include <iomanip>
 #include <iostream>
@@ -117,6 +118,21 @@ public:
             rel_err,
             tol,
             rel_err <= tol};
+  }
+
+  static BenchmarkResult crank_slider_piston_x(double sim_x, double r, double l,
+                                               double theta, double tol = 1e-3) {
+    double s = std::sin(theta);
+    double ana = r * std::cos(theta) + std::sqrt(std::max(1e-12, l * l - r * r * s * s));
+    double err = std::abs(sim_x - ana);
+    return {"Crank-Slider Piston Position x(theta)", sim_x, ana, err, tol, err <= tol};
+  }
+
+  static BenchmarkResult pendulum_period(double sim_T, double L, double g = 9.81,
+                                         double tol = 1e-2) {
+    double ana = 2.0 * 3.14159265358979323846 * std::sqrt(L / g);
+    double rel_err = std::abs(sim_T - ana) / ana;
+    return {"Simple Pendulum Small-Angle Period", sim_T, ana, rel_err, tol, rel_err <= tol};
   }
 };
 

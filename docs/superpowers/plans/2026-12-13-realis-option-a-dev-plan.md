@@ -6,7 +6,7 @@
 
 **Architecture:** Modular web/hybrid platform (`web/` React 19 + R3F, `tools/` FastAPI + async job queue/workers, `engine/` C++17 `realis_core` exposed via formal C ABI v2 to native `ctypes` and double-precision WASM, plus OpenCASCADE `OCP`, Gmsh, and CalculiX workers). Sequence prioritizes the **engineering data/ABI foundation and verified multibody engine BEFORE full CAD expansion** to eliminate integration risk, and defers multiphysics (CFD, thermal, Warp), expanded AI, WebXR, and public SDK to Post-v1 (Stage 6).
 
-**Tech Stack:** C++17 (`double` internal solver, CMake 3.15+, CTest, Emscripten/WASM `f64`), Python 3.10+ (FastAPI, Pydantic, `ctypes`, `hashlib` SHA-256, `OCP`/CadQuery, `gmsh`, `CalculiX`/`ccx`, `unittest`), Frontend (React 19, Vite 7, Three.js, React Three Fiber, Drei, Zustand/Zundo, Tailwind v4, `node --test`).
+**Tech Stack:** Local workstation runtime (`localhost` FastAPI + SQLite job/provenance store + local `data/` artifact storage), C++17 (`double` internal solver, Hybrid C ABI v2, CMake 3.15+, CTest, Emscripten/WASM `f64`), Python 3.10+ (`pip`-installable `build123d` / `cadquery-ocp`, `pip gmsh`, local CalculiX `ccx.exe`, FastAPI, Pydantic, `ctypes`, `hashlib` SHA-256, `unittest`), Frontend (React 19, Vite 7, Three.js, React Three Fiber, Drei, Zustand/Zundo, Tailwind v4, `node --test`).
 
 **Spec:** [docs/superpowers/specs/2026-12-13-realis-option-a-architecture.md](../specs/2026-12-13-realis-option-a-architecture.md)
 
@@ -16,10 +16,12 @@
 
 - **SI Units & Frame:** SI (`m`, `kg`, `s`, `rad`, `N`, `N·m`, `J`, `Pa`), right-handed Y-up, Earth gravity `(0, -9.81, 0) m/s²`. Legacy `web/` down-positive gravity (`+9.81`) and 2D pixel drafts convert exclusively via `web/src/scene/units.js` and `web/src/scene/buildSimulationPayload.js`.
 - **Actuator Unit Separation:** Linear motors use `max_force_N` (impulse limit `J_max = max_force_N * dt` `[N·s]`); rotational motors use `max_torque_Nm` (angular impulse limit `L_max = max_torque_Nm * dt` `[N·m·s]`). Never conflate force and torque under one untyped `max_force` field.
-- **Precision & ABI:** C ABI v2 uses `double` (`RealisVec3d`, `RealisQuatd`, `RealisJointReaction`, `RealisApiInfo`, `RealisStatus`), explicit pointer ownership & `realis_sim_free_*` pairs, and automated native (`ctypes`) vs. WASM (`f64`) numerical parity verification.
+- **Precision & Hybrid C ABI v2:** Internal solver state, `RealisJointReaction`, energy, time, `RealisSimState`, and single-body `realis_sim_get_body_state_d` V&V queries use `double`; per-body pose arrays in `RealisFrameOutput` remain `float32` for compact streaming. Explicit `RealisApiInfo`, `RealisStatus`, pointer ownership & `realis_sim_free_*` pairs, and automated native (`ctypes`) vs. WASM (`f64`) parity (`≤ 1e-8` double reactions/energy; `≤ 1e-5` float32 poses).
+- **Authoritative Solver Policy:** `realis_sim_wasm` (`f64`) drives 60 FPS interactive browser preview; native C++ `realis_sim` via `localhost` FastAPI is the **sole authoritative engine** for reaction-load extraction, FEM handoff, and V&V reports (FEM/V&V fail explicitly with HTTP `503` if native C++ is unavailable; Python fallback is preview-only with an explicit unverified banner).
+- **2D + 3D v1 CAD Parity:** 2D canvas uses explicit engineering units (`mm`/`m` display, configurable `pixelsPerMetre` defaulting to `1000 px/m = 1 mm/px` with v2 migration compatibility), auto-extrudes closed 2D profiles into `build123d` (`OCP`) B-Rep solids, and automatically subtracts interior circles as tagged through-hole/pin bores.
 - **Dependency-Graph Versioning:** Use SHA-256 content hashes per engineering concern (`geometry_hash`, `topology_hash`, `material_mass_hash`, `material_structural_hash`, `assembly_hash`, `constraints_hash`, `loads_hash`, `boundary_conditions_hash`, `mesh_hash`, `solver_hash`, `result_hash`) + monotonic `project_revision`. Render-only changes (`color`, `camera`) invalidate nothing physical.
-- **Async CAE Execution:** External CAD/meshing/FEM workers (`OCP`, `gmsh`, `ccx`) execute asynchronously inside isolated job directories with timeouts, resource bounds, and cancellation—never inline inside FastAPI HTTP handlers.
-- **Honest V&V & Reporting:** Separate Code Verification, Solution Verification (multi-QoI convergence, scale-normalized residuals `R_F`/`R_M`), and Physical Validation (experimental comparison harness) per ASME V&V 10-2019 (R2025). Label FEM margin explicitly as **Static Yield Safety Ratio** (`σ_yield / σ_vonMises`) with user-configurable criteria, stated constitutive/quasi-static assumptions, and non-certification notice.
+- **Async Local CAE Execution:** External CAD/meshing/FEM workers (`build123d`, `gmsh`, `ccx.exe`) execute asynchronously via a local SQLite-backed `JobQueue` + isolated per-job subprocess workspaces with timeouts, resource bounds, and cancellation—never inline inside FastAPI HTTP handlers.
+- **Mandatory v1.0 Physical Validation Policy (ASME V&V 10-2019 (R2025)):** Separate Code Verification, Solution Verification (multi-QoI convergence, scale-normalized residuals `R_F`/`R_M`), and Experimental Validation. v1.0 release requires an **instrumented physical crank-slider test rig** (measured crank position, piston displacement, motor torque, connecting-rod strain, direct reaction loads where feasible; calibrated sensors, repeatability testing, `u_D`, independent validation runs, documented acceptance criteria), with the comparison harness built in parallel using published datasets. Tie validation strictly to exact geometry/material/operating-condition/solver SHA-256 hashes; mark user designs outside the validated envelope as **unvalidated**. Label FEM margin explicitly as **Static Yield Safety Ratio** (`σ_yield / σ_vonMises`) with user-configurable criteria and non-certification notice.
 
 ## Review Focus (Mandatory P0/P1 Pins)
 
@@ -97,7 +99,8 @@ git commit -m "feat(versioning): add SHA-256 dependency-graph hashes and selecti
 - Produces:
   - `RealisStatus` enum (`REALIS_OK`, `REALIS_ERR_INVALID_ARG`, `REALIS_ERR_NOT_INITIALIZED`, `REALIS_ERR_SINGULAR`, `REALIS_ERR_DIVERGED`, `REALIS_ERR_OOM`)
   - `RealisApiInfo realis_sim_get_api_info()` (`abi_version = 2`, `struct_size`, `precision_bits = 64`)
-  - `RealisVec3d { double x, y, z; }`, `RealisQuatd { double x, y, z, w; }`
+  - `RealisVec3d { double x, y, z; }`, `RealisQuatd { double x, y, z, w; }` (plus `float32` `RealisVec3`/`RealisQuat` retained strictly for compact `RealisFrameOutput` pose streaming)
+  - `RealisStatus realis_sim_get_body_state_d(RealisSim* sim, const char* id, RealisBodyStateD* out)` (exact `double` single-body V&V query)
   - `RealisConstraintDef`: separate `double max_force_N; double max_torque_Nm; double target_linear_velocity_mps; double target_angular_velocity_rad_s;`
   - `RealisJointReaction { uint64_t joint_id; RealisVec3d force_N; RealisVec3d torque_Nm; double constraint_error; }`
   - `RealisStatus realis_sim_get_reactions(RealisSim* sim, RealisJointReaction** out, size_t* count)` + `void realis_sim_free_reactions(RealisJointReaction* arr)`
@@ -240,7 +243,7 @@ git commit -m "test(vv): complete 10-benchmark multibody suite with canonical cr
 - Test: `tests/python/test_native_wasm_parity.py` (or Node parity script `tests/parity/check_native_wasm_parity.mjs`)
 
 **Interfaces:**
-- Produces: Automated parity harness running identical crank-slider and pendulum inputs through native `realis_sim` (`ctypes`) and `realis_sim_wasm` (Node WebAssembly runtime) and asserting `max_pos_diff < 1e-7 m`, `max_vel_diff < 1e-6 m/s`, `max_reaction_diff_rel < 1e-6` (Review Focus #2).
+- Produces: Automated parity harness running identical crank-slider and pendulum inputs through native `realis_sim` (`ctypes`) and `realis_sim_wasm` (Node WebAssembly runtime) and asserting `max_pose_diff < 1e-5` (float32 frame boundary), `max_body_state_d_diff < 1e-8`, and `max_reaction_diff_rel < 1e-8` (Review Focus #2). Also enforces in `tools/server.py` that reaction-load extraction, FEM handoff, and V&V routes require native `realis_sim` (`503` if absent; Python fallback allowed for preview only).
 
 - [ ] **Step 1: Write parity test (`tests/parity/check_native_wasm_parity.mjs` + Python driver `tests/python/test_native_wasm_parity.py`)**
 
@@ -257,33 +260,35 @@ git commit -m "feat(wasm): wire double-precision WASM worker and native-vs-WASM 
 
 ---
 
-## Stage 3 — Integrated v1 Mechanical CAD Workspace (`OpenCASCADE`)
+## Stage 3 — Integrated v1 Mechanical CAD Workspace (`build123d` / OpenCASCADE — 2D & 3D Parity)
 
 ### File Map (Stage 3)
-- Create: `tools/cad/__init__.py`, `tools/cad/ocp_service.py`, `tools/cad/parametric_parts.py` (crank, connecting rod with big-end/small-end cylindrical bore surface IDs, piston, ground bracket), `tools/cad/api.py`.
-- Create: `web/src/components/JointGizmos.jsx`, `web/src/components/CrankSliderPreset.jsx` (one-click canonical crank-slider assembly loader & parameter editor).
-- Modify: `web/src/components/Viewport3D.jsx`, `web/src/components/PropertiesPanel.jsx`, `web/src/workspaces/DesignWorkspace.jsx` (unify `/simulate` call path, show selective `staleDomains` indicators).
-- Tests: `tests/python/test_cad_service.py`, `web/src/scene/__tests__/jointAuthoring.test.js`.
+- Create: `tools/cad/__init__.py`, `tools/cad/ocp_service.py`, `tools/cad/parametric_parts.py` (crank, connecting rod with big-end/small-end cylindrical bore surface IDs, piston, ground bracket), `tools/cad/extrude_2d.py` (2D closed-profile extrusion with automatic interior-circle through-hole/bore subtraction & cylindrical face tagging), `tools/cad/api.py`.
+- Modify: `web/src/scene/units.js` (update default `pixelsPerMetre` to `1000 px/m = 1 mm/px` with explicit backward-compatible preservation when importing v2 JSON carrying its own `units.pixelsPerMetre`), `web/src/workspaces/DesignWorkspace.jsx` (explicit `mm`/`m` engineering grid & dimension labels on 2D canvas + unify `/simulate`).
+- Create: `web/src/components/JointGizmos.jsx`, `web/src/components/StaleBanner.jsx`, `web/src/components/CrankSliderPreset.jsx`.
+- Modify: `web/src/components/Viewport3D.jsx`, `web/src/components/PropertiesPanel.jsx`.
+- Tests: `tests/python/test_cad_service.py`, `tests/python/test_extrude_2d_cad.py`, `web/src/scene/__tests__/jointAuthoring.test.js`.
 
-**Explicit v1 CAD Scope:** Parameter-driven component generation, STEP import/export, assembly hierarchy & transforms, joint/material authoring, B-Rep topology validation, and geometry revision tracking. (Full 2D sketch constraint solver, feature-history tree, and complex surface modeling are deferred to Post-v1.)
+**Explicit v1 CAD Scope:** Parameter-driven 3D component generation, **2D-to-CAD engineering extrusion with automatic interior bore subtraction**, STEP import/export, assembly hierarchy & transforms, joint/material authoring, B-Rep topology validation, and geometry revision tracking. (Full 2D sketch constraint solver, feature-history tree, and complex surface modeling are deferred to Post-v1.)
 
 ---
 
-### Task 7: OpenCASCADE (`OCP`) Parametric Mechanical Parts, STEP Exchange & Bore Topology Tagging
+### Task 7: `build123d` (OpenCASCADE) Parametric Parts, 2D-to-CAD Bore Extrusion, STEP Exchange & Topology Tagging
 
 **Files:**
-- Create: `tools/cad/__init__.py`, `tools/cad/ocp_service.py`, `tools/cad/parametric_parts.py`, `tools/cad/api.py`
-- Modify: `tools/server.py` (mount `cad_router`, report `cad_kernel` in `/health`)
-- Test: `tests/python/test_cad_service.py`
+- Create: `tools/cad/__init__.py`, `tools/cad/ocp_service.py`, `tools/cad/parametric_parts.py`, `tools/cad/extrude_2d.py`, `tools/cad/api.py`
+- Modify: `tools/server.py` (mount `cad_router`, report `cad_kernel` in `/health`), `web/src/scene/units.js` (`1000 px/m` default with saved-scene migration compatibility)
+- Test: `tests/python/test_cad_service.py`, `tests/python/test_extrude_2d_cad.py`
 
 **Interfaces:**
 - Produces:
   - `build_connecting_rod(length_m, width_m, thickness_m, big_end_radius_m, small_end_radius_m, fillet_radius_m) -> CadArtifact`
+  - `extrude_2d_profile(outer_profile, interior_circles, thickness_m) -> CadArtifact` (converts closed 2D `mm`/`m` profile into watertight `build123d` solid, subtracting interior circles as through-holes and tagging each cylindrical bore face ID)
   - `CadArtifact { cad_id, geometry_hash, topology_hash, brep_path, step_path, render_mesh, named_faces: {"big_end_bore": face_id, "small_end_bore": face_id, "shank_fillet_probe": face_id}, volume_m3, inertia_unit_density, valid, diagnostics }`
   - `import_step(step_path) -> CadArtifact` with strict watertight/manifold/positive-volume checks (Review Focus #5).
 
-- [ ] **Step 1: Write failing tests (`tests/python/test_cad_service.py`)**
-Verify valid connecting rod produces positive volume, tagged bore face IDs, render mesh, and STEP export; verify zero-thickness/self-intersecting parameters or corrupt STEP returns `valid == False` with actionable diagnostics without crashing.
+- [ ] **Step 1: Write failing tests (`tests/python/test_cad_service.py`, `tests/python/test_extrude_2d_cad.py`)**
+Verify: (1) parametric connecting rod produces positive volume, tagged bore face IDs, render mesh, and STEP export; (2) 2D closed rectangle (`200 mm × 30 mm`, thickness `10 mm`) containing two interior circles (`r = 10 mm`, `r = 6 mm`) extrudes to exact subtracted volume `V = (0.2*0.03 - π*0.01² - π*0.006²) * 0.01` within `1e-6 m³` with 2 tagged bore surfaces; (3) zero-thickness, open-contour, or corrupt STEP returns `valid == False` cleanly.
 
 - [ ] **Step 2: Implement `tools/cad/` services and routes**
 
@@ -338,10 +343,10 @@ git commit -m "feat(web): add assembly joint gizmos, crank-slider authoring, and
 
 ---
 
-### Task 9: Asynchronous Solver Job Queue, Isolated Workers & SHA-256 Provenance Registry
+### Task 9: Local SQLite Asynchronous Solver Job Queue, Isolated Subprocess Workers & SHA-256 Provenance Registry
 
 **Files:**
-- Create: `tools/solvers/__init__.py`, `tools/solvers/base.py`, `tools/solvers/job_manager.py`, `tools/solvers/api.py`
+- Create: `tools/solvers/__init__.py`, `tools/solvers/base.py`, `tools/solvers/job_manager.py` (SQLite job/provenance DB at `data/jobs/realis_jobs.db` + isolated per-job subprocess worker pool under `data/jobs/<job_id>/`), `tools/solvers/api.py`
 - Modify: `tools/server.py` (mount `solvers_router`)
 - Test: `tests/python/test_job_manager.py`
 
@@ -373,7 +378,7 @@ git commit -m "feat(solvers): add async job queue, isolated worker manager, and 
 
 ---
 
-### Task 10: Physical Reaction-to-FEM Load-Transfer Subsystem & Gmsh `C3D10` Meshing Worker (P0)
+### Task 10: Dual-Mode Reaction-to-FEM Load-Transfer Subsystem & Gmsh `C3D10` Meshing Worker (P0)
 
 **Files:**
 - Create: `tools/solvers/load_transfer.py`
@@ -382,15 +387,16 @@ git commit -m "feat(solvers): add async job queue, isolated worker manager, and 
 
 **Interfaces:**
 - Produces:
-  - `LoadCase { case_id, crank_angle_rad, sim_time_s, bore_loads: list[BearingLoad], inertial_body_accel_mps2, inertial_ang_accel_rads2, reference_frame, assumptions: list[str] }`
+  - `LoadTransferMode = Literal["pinned_bore_quasistatic", "self_equilibrated_inertia_relief"]`
+  - `LoadCase { case_id, mode: LoadTransferMode, crank_angle_rad, sim_time_s, bore_loads: list[BearingLoad], constrained_bores: list[str], inertial_body_accel_mps2, inertial_ang_accel_rads2, stabilization_321_enabled: bool, reference_frame, assumptions: list[str] }`
   - `BearingLoad { surface_name, force_local_N, torque_local_Nm, distribution_model: "cosine_half_bore" | "kinematic_coupling" }`
-  - `extract_peak_load_cases(frames, reactions, body_id, joint_map) -> list[LoadCase]` (transforms world reaction forces & torques into component local CAD frame at peak tension/compression/bending crank angles, computes cosine half-bore bearing pressure distribution `p(φ) = p₀ cos(φ)` over loaded `[-π/2, +π/2]` arc integrating exactly to `force_local_N`, and records quasi-static assumption list).
+  - `extract_peak_load_cases(frames, reactions, body_id, joint_map, mode="pinned_bore_quasistatic") -> list[LoadCase]` (requires authoritative native `cpp_realis_core` reactions; transforms world reaction forces & torques into component local CAD frame at peak tension/compression/bending crank angles; computes half-bore cosine bearing pressure `p(φ) = p₀ cos(φ)` over loaded `[-π/2, +π/2]` arc integrating exactly to `force_local_N`; in `self_equilibrated_inertia_relief` mode loads BOTH bores + D'Alembert body acceleration + 3-2-1 weak springs with `R_spring < 1e-4` check).
   - `mesh_step_c3d10(step_path, named_faces, out_dir, characteristic_length_m) -> MeshArtifact` reporting `node_count`, `element_count`, `min_jacobian_det`, `min_scaled_jacobian`, `min_sicn`, surface node sets, and probe-region node sets.
 
 - [ ] **Step 1: Write failing tests (`tests/python/test_load_transfer.py`, `tests/python/test_gmsh_adapter.py`)**
 Pin Review Focus #4 & #5:
 - Verify integrated half-bore cosine nodal forces recover `force_local_N` with scale-normalized residual `R_F < 1e-6` and apply zero tension on the unloaded half-bore!
-- Verify coordinate transform at arbitrary crank angle `θ = 60°` preserves force magnitude and orientation in rod local frame.
+- Verify BOTH modes (`pinned_bore_quasistatic` default and `self_equilibrated_inertia_relief` with D'Alembert body forces) preserve equilibrium and reject non-authoritative fallback reaction inputs.
 - Verify Gmsh `C3D10` mesh on connecting-rod STEP produces `min_jacobian_det > 0`, `min_sicn > 0.1`, monotonic element count increase at refinement ratio `r = 1.4`, and clean rejection of corrupt/non-manifold STEP.
 
 - [ ] **Step 2: Implement `load_transfer.py` and `gmsh_adapter.py`**
@@ -449,35 +455,43 @@ git commit -m "feat(fem,viz): add CalculiX structural worker, multi-QoI mesh con
 
 ---
 
-### Task 12: Automated Timestep Convergence, Experimental Data Comparison Harness & Reproducible Report Exporter
+### Task 12: Automated Timestep Convergence, Physical Rig Validation Harness & Reproducible ASME V&V 10 Report Exporter
 
 **Files:**
-- Create: `tools/vv/__init__.py`, `tools/vv/timestep_convergence.py`, `tools/vv/experimental_validation.py`, `tools/vv/report.py`, `tools/vv/api.py`
+- Create: `tools/vv/__init__.py`, `tools/vv/timestep_convergence.py`, `tools/vv/experimental_validation.py`, `tools/vv/validation_envelope.py`, `tools/vv/report.py`, `tools/vv/api.py`
+- Create: `data/validation/published/` (published mechanism/structural experimental benchmark fixtures for parallel harness development) & `data/validation/crank_slider_rig/` (schema & ingestion directory for calibrated benchtop crank-slider rig calibration + independent validation runs)
 - Modify: `tools/server.py`, `web/src/workspaces/WorkspaceRenderer.jsx`
 - Test: `tests/python/test_vv_reports_and_validation.py`
 
 **Interfaces:**
 - Produces:
   - `run_timestep_convergence(sim_req, dts=[dt, dt/2, dt/4]) -> TimestepConvergenceReport` (observed order `p`, energy drift & joint drift trend).
-  - `compare_against_experiment(sim_series, exp_csv_or_json, sensor_uncertainty) -> ValidationComparisonReport` (ASME V&V 10 validation comparison error `E = S - D`, combined validation uncertainty `u_val = √(u_num² + u_input² + u_D²)`, pass/inconclusive/fail classification against benchtop crank-slider rig traces: crank `ω`, piston `x(t)`, acceleration, pin force, rod strain gauge).
-  - `export_engineering_report(bundle) -> { markdown: str, json: dict }` containing: `project_revision`, all SHA-256 dependency hashes, solver binary/engine versions, native/WASM parity summary, load-transfer assumptions, Code Verification status, Solution Verification (timestep + multi-QoI mesh convergence GCI), Physical Validation status (explicitly `"Not yet experimentally validated"` unless experimental data is attached), and non-certification limitations banner.
+  - `compare_against_experiment(sim_series, exp_dataset, calibration_cert, repeatability_runs, acceptance_criteria) -> ValidationComparisonReport`:
+    - Ingests multi-run calibrated sensor traces (**crank position**, **piston displacement**, **motor torque**, **connecting-rod strain**, and **direct reaction loads** where feasible).
+    - Separates **calibration runs** from **independent validation runs**, computes repeatability (Type A uncertainty) + sensor calibration uncertainty (`u_D`) + combined ASME V&V 10 uncertainty `u_val = √(u_num² + u_input² + u_D²)` and validation comparison error `E = S - D`.
+  - `check_validation_envelope(current_hashes, operating_conditions, validated_registry) -> { validated: bool, envelope_id: str | None, deviations: list[str] }` — binds validation strictly to specific `geometry_hash`, `material_*_hash`, operating envelope (`rpm`, `torque`), and `solver_hash`; marks ANY user design outside that envelope as **`unvalidated`**.
+  - `export_engineering_report(bundle) -> { markdown: str, json: dict }` containing: `project_revision`, all SHA-256 dependency hashes, solver binary/engine versions, native/WASM parity summary, load-transfer mode & assumptions, Code Verification, Solution Verification (timestep + multi-QoI mesh convergence GCI), Experimental Validation status & envelope check, and explicit non-certification / non-universal-validation notice.
 
 - [ ] **Step 1: Write failing tests (`tests/python/test_vv_reports_and_validation.py`)**
 Verify:
 1. Free-fall & crank-slider timestep convergence returns observed order `p` and shrinking error.
-2. Experimental comparison computes `E = S - D` and `u_val` accurately on synthetic noisy crank-slider rig CSV traces.
-3. Exported report includes all SHA-256 hashes, solver versions, quasi-static assumptions, non-certification notice, and marks physical validation `"unvalidated"` when no rig data is supplied.
+2. Experimental comparison computes repeatability Type A dispersion, `E = S - D`, and `u_val` on published benchmark datasets and rejects datasets that fail to separate calibration vs. independent validation runs.
+3. `check_validation_envelope` returns `validated = True` ONLY when geometry/material/solver hashes and RPM/torque match a registered validated envelope, and marks modified user designs `validated = False` (`"unvalidated"`).
+4. Exported ASME V&V 10 report includes all SHA-256 hashes, solver versions, load-transfer mode, assumptions, and non-certification notice.
 
 - [ ] **Step 2: Implement `tools/vv/` modules, mount `/api/vv/*`, and wire `verify`/`limit` tabs in `web/`**
 
-- [ ] **Step 3: Run full CTest, Python, and Web suites (v1.0 Release Gate)**
+- [ ] **Step 3: Parallel Physical Rig Milestone (v1.0 Release Gate)**
+Instrument and calibrate the physical crank-slider benchtop test rig (crank encoder, piston displacement sensor, motor torque measurement, connecting-rod strain gauge, direct reaction load cell where feasible), run repeatability & independent validation trials, ingest into `data/validation/crank_slider_rig/`, and archive the signed ASME V&V 10 evidence report.
+
+- [ ] **Step 4: Run full CTest, Python, and Web suites (v1.0 Release Gate)**
 Run:
 ```powershell
 cd build; ctest --output-on-failure
 cd ..; python -m unittest discover -s tests/python -v
 cd web; npm test; npm run build
 ```
-Expected: ALL v1.0 Definition-of-Done gates PASS.
+Expected: ALL v1.0 Definition-of-Done gates PASS (Code Verification + Solution Verification + Instrumented Rig Physical Validation).
 
 - [ ] **Step 4: Commit**
 ```bash

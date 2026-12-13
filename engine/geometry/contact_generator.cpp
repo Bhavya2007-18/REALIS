@@ -25,19 +25,19 @@ ContactManifold ContactGenerator::sphere_sphere(const Sphere* a, const Vec3& pos
                                               const Sphere* b, const Vec3& posB) {
     ContactManifold manifold;
     Vec3 delta = posB - posA;
-    float distSq = delta.dot(delta);
-    float rSum = a->radius + b->radius;
-    
+    Real distSq = delta.dot(delta);
+    Real rSum = a->radius + b->radius;
+
     if (distSq < rSum * rSum) {
-        float dist = std::sqrt(distSq);
+        Real dist = std::sqrt(distSq);
         ContactPoint point;
-        
-        if (dist > 1e-6f) {
-            point.normal = delta * (1.0f / dist);
+
+        if (dist > REALIS_EPS) {
+            point.normal = delta * (1.0 / dist);
             point.position = posA + point.normal * a->radius;
             point.penetration = rSum - dist;
         } else {
-            point.normal = Vec3(0, 1, 0);
+            point.normal = Vec3(0.0, 1.0, 0.0);
             point.position = posA;
             point.penetration = rSum;
         }

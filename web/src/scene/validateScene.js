@@ -25,7 +25,7 @@ const NON_SOLID_KINDS = new Set([
 ]);
 
 const KNOWN_CONSTRAINT_TYPES = new Set([
-  'distance', 'fixed', 'hinge', 'slider', 'spring', 'motor', 'contact'
+  'distance', 'fixed', 'hinge', 'revolute', 'slider', 'prismatic', 'gear', 'spring', 'motor', 'contact'
 ]);
 
 function isFiniteNum(v) {

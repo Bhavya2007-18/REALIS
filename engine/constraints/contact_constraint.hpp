@@ -10,20 +10,20 @@ public:
 
     ContactConstraint(RigidBody* a, RigidBody* b, const geometry::ContactPoint& cp);
 
-    void pre_step(float dt) override;
+    void pre_step(Real dt) override;
 };
 
 class FrictionConstraint : public Constraint {
 public:
     geometry::ContactPoint contact;
     Vec3 tangent;
-    float friction_coeff;
+    Real friction_coeff;
     ContactConstraint* normal_constraint;
 
     FrictionConstraint(RigidBody* a, RigidBody* b, const geometry::ContactPoint& cp,
-                       const Vec3& tan, float mu, ContactConstraint* nc);
+                       const Vec3& tan, Real mu, ContactConstraint* nc);
 
-    void pre_step(float dt) override;
+    void pre_step(Real dt) override;
     void update_limits() override;
 };
 

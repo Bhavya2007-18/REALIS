@@ -105,6 +105,18 @@ export function buildSimulationPayload({
     motor_enabled: Boolean(con.motorEnabled ?? false),
     target_velocity: Number(con.targetVelocity ?? 0),
     max_force: Number(con.maxForce ?? 1000),
+    ...(con.targetLinearVelocityMps != null || con.target_linear_velocity_mps != null
+      ? { target_linear_velocity_mps: Number(con.targetLinearVelocityMps ?? con.target_linear_velocity_mps) }
+      : {}),
+    ...(con.maxForceN != null || con.max_force_N != null
+      ? { max_force_N: Number(con.maxForceN ?? con.max_force_N) }
+      : {}),
+    ...(con.targetAngularVelocityRadS != null || con.target_angular_velocity_rad_s != null
+      ? { target_angular_velocity_rad_s: Number(con.targetAngularVelocityRadS ?? con.target_angular_velocity_rad_s) }
+      : {}),
+    ...(con.maxTorqueNm != null || con.max_torque_Nm != null
+      ? { max_torque_Nm: Number(con.maxTorqueNm ?? con.max_torque_Nm) }
+      : {}),
   })).filter(c => c.target_a);
 
   return {

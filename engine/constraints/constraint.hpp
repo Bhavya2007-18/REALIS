@@ -1,64 +1,61 @@
-
 #pragma once
 #include "../dynamics/rigid_body.hpp"
+#include "../math/real.hpp"
 #include "../math/vec3.hpp"
 
 namespace realis {
 
-
 class Constraint {
 public:
-  RigidBody *bodyA;
-  RigidBody *bodyB;
+    RigidBody* bodyA;
+    RigidBody* bodyB;
 
-  
-  Vec3 linearA;
-  Vec3 angularA;
-  Vec3 linearB;
-  Vec3 angularB;
+    Vec3 linearA;
+    Vec3 angularA;
+    Vec3 linearB;
+    Vec3 angularB;
 
-  float bias;          
-  float effectiveMass; 
-                       
-  float lambda; 
-                
+    Real bias;
+    Real effectiveMass;
+    Real lambda;
+    Real prev_lambda; // Warm-start cache from previous substep
 
-  
-  float C_val;   
-  float J_dot_v; 
+    Real C_val;
+    Real J_dot_v;
 
-  
-  float minLambda;
-  float maxLambda;
+    Real minLambda;
+    Real maxLambda;
 
-  
-  bool motorEnabled;
-  float targetVelocity;
-  float maxForce; 
+    bool motorEnabled;
+    bool isAngularMotor;
+    bool allowWarmStart;
+    Real targetVelocity;
+    Real maxForce;   // Linear actuator force limit [N] (J_max = maxForce * dt)
+    Real maxTorque;  // Rotational actuator torque limit [N*m] (L_max = maxTorque * dt)
+    Real last_dt;    // Timestep used during last solve (for reaction = lambda / dt)
 
-  Constraint(RigidBody *a, RigidBody *b)
-      : bodyA(a), bodyB(b), bias(0.0f), effectiveMass(0.0f), lambda(0.0f),
-        C_val(0.0f), J_dot_v(0.0f), minLambda(-1e20f), maxLambda(1e20f),
-        motorEnabled(false), targetVelocity(0.0f), maxForce(0.0f) {}
+    Constraint(RigidBody* a, RigidBody* b)
+        : bodyA(a), bodyB(b), bias(0.0), effectiveMass(0.0), lambda(0.0),
+          prev_lambda(0.0), C_val(0.0), J_dot_v(0.0), minLambda(-1e20),
+          maxLambda(1e20), motorEnabled(false), isAngularMotor(false),
+          allowWarmStart(true), targetVelocity(0.0), maxForce(0.0),
+          maxTorque(0.0), last_dt(0.0) {}
 
-  virtual ~Constraint() = default;
+    virtual ~Constraint() = default;
 
-  
-  
-  virtual void pre_step(float dt) = 0;
-  virtual void update_limits() {}
+    virtual void pre_step(Real dt) = 0;
+    virtual void update_limits() {}
 
-  
-  void apply_constraint_force(float lambda_val) {
-    if (bodyA && bodyA->inv_mass > 0) {
-      bodyA->apply_force(linearA * lambda_val);
-      bodyA->apply_torque(angularA * lambda_val);
+    void apply_constraint_force(Real lambda_val) {
+        if (bodyA && bodyA->inv_mass > 0.0) {
+            bodyA->apply_force(linearA * lambda_val);
+            bodyA->apply_torque(angularA * lambda_val);
+        }
+        if (bodyB && bodyB->inv_mass > 0.0) {
+            bodyB->apply_force(linearB * lambda_val);
+            bodyB->apply_torque(angularB * lambda_val);
+        }
     }
-    if (bodyB && bodyB->inv_mass > 0) {
-      bodyB->apply_force(linearB * lambda_val);
-      bodyB->apply_torque(angularB * lambda_val);
-    }
-  }
 };
 
-} 
+} // namespace realis

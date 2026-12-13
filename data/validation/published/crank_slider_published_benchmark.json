@@ -1,0 +1,32 @@
+{
+  "dataset_id": "published_crank_slider_kinematics_v1",
+  "dataset_source": "published_benchmark",
+  "dataset_role": "independent_validation",
+  "reference": "Published planar crank-slider kinematics benchmark (r = 0.05 m, l = 0.15 m, omega = 10 rad/s) for ASME V&V 10 harness verification.",
+  "calibration_run_ids": ["cal_01", "cal_02"],
+  "validation_run_ids": ["val_01", "val_02", "val_03"],
+  "operating_conditions": {
+    "rpm": 95.493,
+    "max_torque_Nm": 50.0
+  },
+  "channels": {
+    "piston_displacement_m": {
+      "units": "m",
+      "calibration_uncertainty": 0.0005,
+      "repeatability_runs": [
+        [0.2000, 0.1818, 0.1415, 0.1000, 0.1415, 0.2000],
+        [0.2001, 0.1816, 0.1417, 0.1002, 0.1414, 0.1999],
+        [0.1999, 0.1820, 0.1414, 0.0999, 0.1416, 0.2001]
+      ]
+    },
+    "motor_torque_Nm": {
+      "units": "N*m",
+      "calibration_uncertainty": 0.15,
+      "repeatability_runs": [
+        [0.42, 0.85, 0.31, -0.35, -0.82, 0.40],
+        [0.44, 0.83, 0.33, -0.34, -0.80, 0.41],
+        [0.41, 0.86, 0.30, -0.36, -0.83, 0.39]
+      ]
+    }
+  }
+}

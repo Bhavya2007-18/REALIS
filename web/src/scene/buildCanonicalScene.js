@@ -30,6 +30,7 @@ import {
   gravityFromLegacyStore,
   CANONICAL_UNITS,
   DEFAULT_PIXELS_PER_METRE,
+  LEGACY_V2_PIXELS_PER_METRE,
   canonicalEarthGravity
 } from './units.js';
 
@@ -134,12 +135,16 @@ export function canonicalMaterials(materialMap) {
   if (!materialMap) return [];
   return Object.entries(materialMap).map(([id, m]) => ({
     id,
-    name: id.charAt(0).toUpperCase() + id.slice(1),
-    density: num(m.density, 1000),
-    restitution: num(m.restitution, 0.5),
+    name: m?.name || (id.charAt(0).toUpperCase() + id.slice(1)),
+    density: num(m?.density, 1000),
+    restitution: num(m?.restitution, 0.5),
     // The store uses snake_case and sometimes carries only a single `friction`.
-    staticFriction: num(m.static_friction, num(m.friction, 0.3)),
-    dynamicFriction: num(m.dynamic_friction, num(m.friction, 0.3))
+    staticFriction: num(m?.static_friction, num(m?.friction, 0.3)),
+    dynamicFriction: num(m?.dynamic_friction, num(m?.friction, 0.3)),
+    // Structural elastic & yield properties (SI: Pa, dimensionless, Pa) for FEM hashing.
+    youngsModulusPa: num(m?.youngs_modulus_pa, num(m?.youngsModulusPa, num(m?.youngsModulus, 200e9))),
+    poissonsRatio: num(m?.poissons_ratio, num(m?.poissonsRatio, 0.3)),
+    yieldStrengthPa: num(m?.yield_strength_pa, num(m?.yieldStrengthPa, num(m?.yieldStrength, 250e6)))
   }));
 }
 
@@ -183,8 +188,10 @@ export function buildCanonicalScene(state, opts = {}) {
     objects: canonicalObjects,
     materials: canonicalMaterials(state?.materials),
     constraints: constraints.map(canonicalConstraint),
-    // Forces are not yet authored in the editor; emitted for schema stability.
-    forces: [],
+    // Forces & FEM boundary conditions emitted for schema stability & versioning.
+    forces: Array.isArray(state?.forces) ? state.forces : [],
+    boundaryConditions: Array.isArray(state?.boundaryConditions) ? state.boundaryConditions : [],
+    meshSettings: state?.meshSettings ? { ...state.meshSettings } : null,
     layers: (Array.isArray(state?.layers) ? state.layers : []).map((l) => ({
       id: l.id,
       name: l.name,
@@ -222,10 +229,19 @@ export function buildCanonicalScene(state, opts = {}) {
  * @returns {{objects:Array, shapes3D:Array, constraints:Array, layers:Array, activeLayerId:(string|null)}}
  */
 export function applyCanonicalScene(scene) {
-  const out = { objects: [], shapes3D: [], constraints: [], layers: [], activeLayerId: null };
+  const out = {
+    objects: [],
+    shapes3D: [],
+    constraints: [],
+    forces: [],
+    boundaryConditions: [],
+    meshSettings: null,
+    layers: [],
+    activeLayerId: null
+  };
   if (!scene || typeof scene !== 'object') return out;
 
-  const pixelsPerMetre = num(scene.units?.pixelsPerMetre, DEFAULT_PIXELS_PER_METRE);
+  const pixelsPerMetre = num(scene.units?.pixelsPerMetre, LEGACY_V2_PIXELS_PER_METRE);
 
   for (const o of Array.isArray(scene.objects) ? scene.objects : []) {
     if (o?.origin === 'native3d') {
@@ -241,6 +257,11 @@ export function applyCanonicalScene(scene) {
     targetA: c.objectA,
     targetB: c.objectB
   }));
+  out.forces = Array.isArray(scene.forces) ? scene.forces.map((f) => ({ ...f })) : [];
+  out.boundaryConditions = Array.isArray(scene.boundaryConditions)
+    ? scene.boundaryConditions.map((bc) => ({ ...bc }))
+    : [];
+  out.meshSettings = scene.meshSettings ? { ...scene.meshSettings } : null;
   out.layers = Array.isArray(scene.layers) ? scene.layers.map((l) => ({ ...l })) : [];
   out.activeLayerId = scene.activeLayerId ?? null;
   return out;

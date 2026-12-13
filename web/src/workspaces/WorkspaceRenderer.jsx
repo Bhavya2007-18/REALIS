@@ -3,6 +3,7 @@ import DesignWorkspace from './DesignWorkspace'
 import SimulateWorkspace from './SimulateWorkspace'
 import AnalyzeWorkspace from './AnalyzeWorkspace'
 import TestWorkspace from './TestWorkspace'
+import VerifyWorkspace from './VerifyWorkspace'
 
 const WORKSPACE_MAP = {
     design: DesignWorkspace,
@@ -10,8 +11,8 @@ const WORKSPACE_MAP = {
     simulate: SimulateWorkspace,
     analyze: AnalyzeWorkspace,
     test: TestWorkspace,
-    verify: () => <div className="flex items-center justify-center h-full text-slate-500">Verification View</div>,
-    limit: () => <div className="flex items-center justify-center h-full text-slate-500">Limitations View</div>,
+    verify: () => <VerifyWorkspace mode="verify" />,
+    limit: () => <VerifyWorkspace mode="limit" />,
     material: () => <div className="flex items-center justify-center h-full text-slate-500">Material View</div>,
 }
 

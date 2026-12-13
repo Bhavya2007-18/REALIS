@@ -1,6 +1,7 @@
 #pragma once
 #include "../math/mat3.hpp"
 #include "../math/quat.hpp"
+#include "../math/real.hpp"
 #include "../math/vec3.hpp"
 #include <string>
 
@@ -14,32 +15,32 @@ namespace realis {
 
 class RigidBody {
 public:
-  std::string id;
-  bool sleeping = false;
-  float sleep_timer = 0.0f;
+    std::string id;
+    bool sleeping = false;
+    Real sleep_timer = 0.0;
 
-  float restitution = 1.0f;
-  float friction = 0.5f;
+    Real restitution = 1.0;
+    Real friction = 0.5;
 
-  Vec3 position;
-  Vec3 velocity;
-  Vec3 force;
-  float mass;
-  float inv_mass;
+    Vec3 position;
+    Vec3 velocity;
+    Vec3 force;
+    Real mass;
+    Real inv_mass;
 
-  Quat orientation;
-  Vec3 angular_velocity;
-  Vec3 torque;
+    Quat orientation;
+    Vec3 angular_velocity;
+    Vec3 torque;
 
-  geometry::Shape *shape;
-  Mat3 inertia_tensor;
-  Mat3 inv_inertia_tensor;
+    geometry::Shape* shape;
+    Mat3 inertia_tensor;
+    Mat3 inv_inertia_tensor;
 
-  RigidBody();
+    RigidBody();
 
-  void apply_force(const Vec3 &f);
-  void apply_torque(const Vec3 &t);
-  void clear_forces();
+    void apply_force(const Vec3& f);
+    void apply_torque(const Vec3& t);
+    void clear_forces();
 };
 
 } // namespace realis

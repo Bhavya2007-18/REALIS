@@ -41,30 +41,26 @@ void RigidFEMCoupler::check_node_collision(
     
     
     bool inside = false;
-    float penetration = 0.0f;
-    Vec3 normal; 
-    
+    Real penetration = 0.0;
+    Vec3 normal;
+
     if (rb->shape->type == geometry::ShapeType::SPHERE) {
         auto sphere = static_cast<geometry::Sphere*>(rb->shape);
-        float distSq = p_local.dot(p_local);
+        Real distSq = p_local.dot(p_local);
         if (distSq < sphere->radius * sphere->radius) {
             inside = true;
-            float dist = std::sqrt(distSq);
+            Real dist = std::sqrt(distSq);
             penetration = sphere->radius - dist;
-            normal = (dist > 1e-6f) ? ((R * p_local) * (1.0f / dist)) : Vec3(0.0f, 1.0f, 0.0f);
+            normal = (dist > REALIS_EPS) ? ((R * p_local) * (1.0 / dist)) : Vec3(0.0, 1.0, 0.0);
         }
     }
-    
-    
 
     if (inside) {
-        
-        
         auto proxy = std::make_unique<RigidBody>();
         proxy->position = node->position;
         proxy->velocity = node->velocity;
         proxy->mass = node->mass;
-        proxy->inv_mass = (node->mass > 0) ? 1.0f / node->mass : 0.0f;
+        proxy->inv_mass = (node->mass > 0.0) ? 1.0 / node->mass : 0.0;
         
         
         

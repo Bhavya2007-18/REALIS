@@ -1,8 +1,8 @@
 """Python ctypes bridge to the native REALIS C++17 shared library (realis_sim).
 
 Loads `realis_sim.dll` / `librealis_sim.so` / `librealis_sim.dylib` built from
-`engine/CMakeLists.txt` (`realis_sim_shared`) using the stable C ABI in
-`engine/simulation/simulation_c_api.h`. Avoids pybind11 Windows ABI fragility.
+`engine/CMakeLists.txt` (`realis_sim_shared`) using the Hybrid C ABI v2 contract
+in `engine/simulation/simulation_c_api.h`. Avoids pybind11 Windows ABI fragility.
 """
 
 from __future__ import annotations
@@ -12,6 +12,23 @@ import math
 import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+REALIS_C_ABI_VERSION = 2
+
+REALIS_OK = 0
+REALIS_ERR_INVALID_ARG = 1
+REALIS_ERR_NOT_INITIALIZED = 2
+REALIS_ERR_SINGULAR = 3
+REALIS_ERR_DIVERGED = 4
+REALIS_ERR_OOM = 5
+
+
+class RealisApiInfo(ctypes.Structure):
+    _fields_ = [
+        ("abi_version", ctypes.c_uint32),
+        ("struct_size", ctypes.c_uint32),
+        ("precision_bits", ctypes.c_uint32),
+    ]
 
 
 class RealisVec3(ctypes.Structure):
@@ -24,6 +41,19 @@ class RealisQuat(ctypes.Structure):
         ("y", ctypes.c_float),
         ("z", ctypes.c_float),
         ("w", ctypes.c_float),
+    ]
+
+
+class RealisVec3d(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double), ("z", ctypes.c_double)]
+
+
+class RealisQuatd(ctypes.Structure):
+    _fields_ = [
+        ("x", ctypes.c_double),
+        ("y", ctypes.c_double),
+        ("z", ctypes.c_double),
+        ("w", ctypes.c_double),
     ]
 
 
@@ -64,19 +94,22 @@ class RealisBodyDef(ctypes.Structure):
 
 class RealisConstraintDef(ctypes.Structure):
     _fields_ = [
+        ("struct_size", ctypes.c_uint32),
         ("id", ctypes.c_char_p),
         ("type", ctypes.c_char_p),
         ("body_a", ctypes.c_char_p),
         ("body_b", ctypes.c_char_p),
-        ("anchor_a", RealisVec3),
-        ("anchor_b", RealisVec3),
-        ("axis", RealisVec3),
-        ("distance", ctypes.c_float),
+        ("anchor_a", RealisVec3d),
+        ("anchor_b", RealisVec3d),
+        ("axis", RealisVec3d),
+        ("distance", ctypes.c_double),
         ("motor_enabled", ctypes.c_int),
-        ("target_velocity", ctypes.c_float),
-        ("max_force", ctypes.c_float),
-        ("min_limit", ctypes.c_float),
-        ("max_limit", ctypes.c_float),
+        ("target_linear_velocity_mps", ctypes.c_double),
+        ("max_force_N", ctypes.c_double),
+        ("target_angular_velocity_rad_s", ctypes.c_double),
+        ("max_torque_Nm", ctypes.c_double),
+        ("min_limit", ctypes.c_double),
+        ("max_limit", ctypes.c_double),
     ]
 
 
@@ -106,25 +139,49 @@ class RealisBodyState(ctypes.Structure):
     ]
 
 
+class RealisBodyStateD(ctypes.Structure):
+    _fields_ = [
+        ("struct_size", ctypes.c_uint32),
+        ("position", RealisVec3d),
+        ("orientation", RealisQuatd),
+        ("linear_velocity", RealisVec3d),
+        ("angular_velocity", RealisVec3d),
+        ("force", RealisVec3d),
+        ("torque", RealisVec3d),
+        ("sleeping", ctypes.c_int),
+        ("on_ground", ctypes.c_int),
+    ]
+
+
+class RealisJointReaction(ctypes.Structure):
+    _fields_ = [
+        ("joint_id", ctypes.c_uint64),
+        ("id", ctypes.c_char_p),
+        ("force_N", RealisVec3d),
+        ("torque_Nm", RealisVec3d),
+        ("constraint_error", ctypes.c_double),
+    ]
+
+
 class RealisFrameOutput(ctypes.Structure):
     _fields_ = [
-        ("time", ctypes.c_float),
+        ("time", ctypes.c_double),
         ("bodies", ctypes.POINTER(RealisBodyState)),
         ("body_count", ctypes.c_size_t),
         ("contacts", ctypes.POINTER(RealisContactInfo)),
         ("contact_count", ctypes.c_size_t),
-        ("energy", ctypes.c_float),
-        ("kinetic_energy", ctypes.c_float),
-        ("potential_energy", ctypes.c_float),
+        ("energy", ctypes.c_double),
+        ("kinetic_energy", ctypes.c_double),
+        ("potential_energy", ctypes.c_double),
     ]
 
 
 class RealisSimState(ctypes.Structure):
     _fields_ = [
-        ("time", ctypes.c_float),
+        ("time", ctypes.c_double),
         ("step_count", ctypes.c_uint64),
         ("paused", ctypes.c_int),
-        ("system_state", ctypes.POINTER(ctypes.c_float)),
+        ("system_state", ctypes.POINTER(ctypes.c_double)),
         ("state_size", ctypes.c_size_t),
         ("warnings", ctypes.POINTER(ctypes.c_char_p)),
         ("warning_count", ctypes.c_size_t),
@@ -134,6 +191,7 @@ class RealisSimState(ctypes.Structure):
 _LIB_CACHE: Optional[ctypes.CDLL] = None
 _LIB_SEARCHED: bool = False
 _LIB_PATH: Optional[str] = None
+_API_INFO: Optional[Dict[str, int]] = None
 
 
 def _candidate_library_paths() -> List[Path]:
@@ -159,6 +217,9 @@ def _candidate_library_paths() -> List[Path]:
 
 
 def _configure_signatures(lib: ctypes.CDLL) -> None:
+    lib.realis_sim_get_api_info.argtypes = []
+    lib.realis_sim_get_api_info.restype = RealisApiInfo
+
     lib.realis_sim_create.argtypes = []
     lib.realis_sim_create.restype = ctypes.c_void_p
 
@@ -171,11 +232,14 @@ def _configure_signatures(lib: ctypes.CDLL) -> None:
     lib.realis_sim_step.argtypes = [ctypes.c_void_p]
     lib.realis_sim_step.restype = None
 
+    lib.realis_sim_step_checked.argtypes = [ctypes.c_void_p]
+    lib.realis_sim_step_checked.restype = ctypes.c_int
+
     lib.realis_sim_add_body.argtypes = [ctypes.c_void_p, ctypes.POINTER(RealisBodyDef)]
     lib.realis_sim_add_body.restype = None
 
     lib.realis_sim_add_constraint.argtypes = [ctypes.c_void_p, ctypes.POINTER(RealisConstraintDef)]
-    lib.realis_sim_add_constraint.restype = None
+    lib.realis_sim_add_constraint.restype = ctypes.c_int
 
     lib.realis_sim_get_frame.argtypes = [ctypes.c_void_p]
     lib.realis_sim_get_frame.restype = RealisFrameOutput
@@ -183,34 +247,69 @@ def _configure_signatures(lib: ctypes.CDLL) -> None:
     lib.realis_sim_free_frame.argtypes = [RealisFrameOutput]
     lib.realis_sim_free_frame.restype = None
 
+    lib.realis_sim_get_body_state_d.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_char_p,
+        ctypes.POINTER(RealisBodyStateD),
+    ]
+    lib.realis_sim_get_body_state_d.restype = ctypes.c_int
+
+    lib.realis_sim_get_reactions.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.POINTER(RealisJointReaction)),
+        ctypes.POINTER(ctypes.c_size_t),
+    ]
+    lib.realis_sim_get_reactions.restype = ctypes.c_int
+
+    lib.realis_sim_free_reactions.argtypes = [
+        ctypes.POINTER(RealisJointReaction),
+        ctypes.c_size_t,
+    ]
+    lib.realis_sim_free_reactions.restype = None
+
     lib.realis_sim_get_state.argtypes = [ctypes.c_void_p]
     lib.realis_sim_get_state.restype = RealisSimState
 
     lib.realis_sim_free_state.argtypes = [RealisSimState]
     lib.realis_sim_free_state.restype = None
 
+    lib.realis_sim_compute_energy.argtypes = [ctypes.c_void_p]
+    lib.realis_sim_compute_energy.restype = ctypes.c_double
+
     lib.realis_sim_validate.argtypes = [ctypes.c_void_p]
     lib.realis_sim_validate.restype = ctypes.c_int
 
 
 def load_cpp_library(force_reload: bool = False) -> Optional[ctypes.CDLL]:
-    global _LIB_CACHE, _LIB_SEARCHED, _LIB_PATH
+    global _LIB_CACHE, _LIB_SEARCHED, _LIB_PATH, _API_INFO
     if _LIB_SEARCHED and not force_reload:
         return _LIB_CACHE
 
     _LIB_SEARCHED = True
     _LIB_CACHE = None
     _LIB_PATH = None
+    _API_INFO = None
 
     for path in _candidate_library_paths():
         if path.is_file():
             try:
                 lib = ctypes.CDLL(str(path))
                 _configure_signatures(lib)
+                info = lib.realis_sim_get_api_info()
+                if (
+                    info.abi_version != REALIS_C_ABI_VERSION
+                    or info.struct_size != ctypes.sizeof(RealisApiInfo)
+                ):
+                    continue
                 _LIB_CACHE = lib
                 _LIB_PATH = str(path)
+                _API_INFO = {
+                    "abi_version": int(info.abi_version),
+                    "struct_size": int(info.struct_size),
+                    "precision_bits": int(info.precision_bits),
+                }
                 return lib
-            except OSError:
+            except (OSError, AttributeError):
                 continue
     return None
 
@@ -222,6 +321,11 @@ def is_cpp_available() -> bool:
 def cpp_library_path() -> Optional[str]:
     load_cpp_library()
     return _LIB_PATH
+
+
+def cpp_api_info() -> Optional[Dict[str, int]]:
+    load_cpp_library()
+    return dict(_API_INFO) if _API_INFO else None
 
 
 def _euler_xyz_to_quat(rx: float, ry: float, rz: float) -> RealisQuat:
@@ -250,7 +354,9 @@ def _quat_to_euler_xyz(q: RealisQuat) -> Tuple[float, float, float]:
     return (rx, ry, rz)
 
 
-def _vec3_from_dict(d: Optional[Dict[str, Any]], default: Tuple[float, float, float] = (0.0, 0.0, 0.0)) -> RealisVec3:
+def _vec3_from_dict(
+    d: Optional[Dict[str, Any]], default: Tuple[float, float, float] = (0.0, 0.0, 0.0)
+) -> RealisVec3:
     if not d:
         return RealisVec3(*default)
     return RealisVec3(
@@ -258,6 +364,25 @@ def _vec3_from_dict(d: Optional[Dict[str, Any]], default: Tuple[float, float, fl
         float(d.get("y", default[1])),
         float(d.get("z", default[2])),
     )
+
+
+def _vec3d_from_dict(
+    d: Optional[Dict[str, Any]], default: Tuple[float, float, float] = (0.0, 0.0, 0.0)
+) -> RealisVec3d:
+    if not d:
+        return RealisVec3d(*default)
+    return RealisVec3d(
+        float(d.get("x", default[0])),
+        float(d.get("y", default[1])),
+        float(d.get("z", default[2])),
+    )
+
+
+def _first_float(con: Dict[str, Any], keys: Tuple[str, ...], default: float) -> float:
+    for k in keys:
+        if con.get(k) is not None:
+            return float(con[k])
+    return default
 
 
 def simulate_cpp(
@@ -269,11 +394,15 @@ def simulate_cpp(
     gravity: Tuple[float, float, float] = (0.0, -9.81, 0.0),
     sub_steps: int = 4,
     constraint_iterations: int = 20,
+    enable_collision: bool = True,
+    capture_reactions: bool = True,
 ) -> Dict[str, Any]:
-    """Run rigid-body simulation via native C++17 `realis_sim` shared library."""
+    """Run rigid-body simulation via native C++17 `realis_sim` Hybrid C ABI v2 library."""
     lib = load_cpp_library()
     if lib is None:
-        raise RuntimeError("Native C++ library realis_sim not found; build engine/CMakeLists.txt first.")
+        raise RuntimeError(
+            "Native C++ library realis_sim (ABI v2) not found; build engine/CMakeLists.txt first."
+        )
 
     sim = lib.realis_sim_create()
     if not sim:
@@ -293,7 +422,7 @@ def simulate_cpp(
             max_dt=max(0.1, dt * 4.0),
             integrator=b"semi_implicit_euler",
             gravity=RealisVec3(float(gravity[0]), float(gravity[1]), float(gravity[2])),
-            enable_collision=1,
+            enable_collision=1 if enable_collision else 0,
             enable_constraints=1,
             constraint_iterations=max(1, int(constraint_iterations)),
             baumgarte_beta=0.2,
@@ -337,7 +466,7 @@ def simulate_cpp(
 
         for idx, con in enumerate(constraints or []):
             cid = str(con.get("id") or f"con_{idx}")
-            ctype = str(con.get("type") or "distance")
+            ctype = str(con.get("type") or "distance").lower()
             body_a = str(con.get("target_a") or "")
             body_b = str(con.get("target_b") or "")
             min_lim = float(con.get("min_limit")) if con.get("min_limit") is not None else -1e20
@@ -346,22 +475,80 @@ def simulate_cpp(
                 ang = abs(float(con["angle_limit"]))
                 min_lim, max_lim = -ang, ang
 
+            is_rotational = ctype in ("hinge", "revolute")
+            target_lin = _first_float(
+                con,
+                ("target_linear_velocity_mps", "target_velocity") if not is_rotational else ("target_linear_velocity_mps",),
+                0.0,
+            )
+            max_force_n = _first_float(
+                con,
+                ("max_force_N", "max_force") if not is_rotational else ("max_force_N",),
+                1000.0,
+            )
+            target_ang = _first_float(
+                con,
+                ("target_angular_velocity_rad_s", "target_velocity") if is_rotational else ("target_angular_velocity_rad_s",),
+                0.0,
+            )
+            max_torque_nm = _first_float(
+                con,
+                ("max_torque_Nm", "max_force") if is_rotational else ("max_torque_Nm",),
+                100.0,
+            )
+
             cdef = RealisConstraintDef(
+                struct_size=ctypes.sizeof(RealisConstraintDef),
                 id=cid.encode("utf-8"),
                 type=ctype.encode("utf-8"),
                 body_a=body_a.encode("utf-8"),
                 body_b=body_b.encode("utf-8"),
-                anchor_a=_vec3_from_dict(con.get("pivot_a")),
-                anchor_b=_vec3_from_dict(con.get("pivot_b")),
-                axis=_vec3_from_dict(con.get("axis"), (0.0, 0.0, 1.0)),
+                anchor_a=_vec3d_from_dict(con.get("pivot_a")),
+                anchor_b=_vec3d_from_dict(con.get("pivot_b")),
+                axis=_vec3d_from_dict(con.get("axis"), (0.0, 0.0, 1.0)),
                 distance=float(con.get("distance") or 0.0),
                 motor_enabled=1 if con.get("motor_enabled", False) else 0,
-                target_velocity=float(con.get("target_velocity") or 0.0),
-                max_force=float(con.get("max_force") or 1000.0),
+                target_linear_velocity_mps=target_lin,
+                max_force_N=max_force_n,
+                target_angular_velocity_rad_s=target_ang,
+                max_torque_Nm=max_torque_nm,
                 min_limit=min_lim,
                 max_limit=max_lim,
             )
-            lib.realis_sim_add_constraint(sim, ctypes.byref(cdef))
+            status = lib.realis_sim_add_constraint(sim, ctypes.byref(cdef))
+            if status != REALIS_OK:
+                raise RuntimeError(f"realis_sim_add_constraint('{cid}') failed with status {status}.")
+
+        def capture_reactions_list() -> List[Dict[str, Any]]:
+            if not capture_reactions:
+                return []
+            r_ptr = ctypes.POINTER(RealisJointReaction)()
+            r_count = ctypes.c_size_t(0)
+            status = lib.realis_sim_get_reactions(sim, ctypes.byref(r_ptr), ctypes.byref(r_count))
+            if status != REALIS_OK or r_count.value == 0 or not r_ptr:
+                return []
+            try:
+                out = []
+                for i in range(r_count.value):
+                    r = r_ptr[i]
+                    out.append({
+                        "joint_id": int(r.joint_id),
+                        "id": r.id.decode("utf-8") if r.id else "",
+                        "force_N": {
+                            "x": float(r.force_N.x),
+                            "y": float(r.force_N.y),
+                            "z": float(r.force_N.z),
+                        },
+                        "torque_Nm": {
+                            "x": float(r.torque_Nm.x),
+                            "y": float(r.torque_Nm.y),
+                            "z": float(r.torque_Nm.z),
+                        },
+                        "constraint_error": float(r.constraint_error),
+                    })
+                return out
+            finally:
+                lib.realis_sim_free_reactions(r_ptr, r_count.value)
 
         def capture_frame() -> Tuple[Dict[str, Any], float, float, float]:
             nonlocal total_contacts
@@ -395,7 +582,8 @@ def simulate_cpp(
                     "time": round(float(raw.time), 6),
                     "states": states,
                     "contacts": contacts,
-                    "energy": {"kinetic": round(ke, 6), "potential": round(pe, 6), "total": round(tot, 6)},
+                    "reactions": capture_reactions_list(),
+                    "energy": {"kinetic": ke, "potential": pe, "total": tot},
                 }
                 return frame_dict, ke, pe, tot
             finally:
@@ -406,8 +594,17 @@ def simulate_cpp(
         frames.append(f0)
         last_total = initial_energy
 
-        for _ in range(steps):
-            lib.realis_sim_step(sim)
+        diverged_reported = False
+        for step_idx in range(steps):
+            status = lib.realis_sim_step_checked(sim)
+            if status == REALIS_ERR_DIVERGED:
+                if not diverged_reported:
+                    warnings.append(
+                        f"C++ engine detected diverged/non-finite state at step {step_idx + 1}."
+                    )
+                    diverged_reported = True
+            elif status != REALIS_OK:
+                raise RuntimeError(f"realis_sim_step_checked failed with status {status} at step {step_idx + 1}.")
             fi, last_ke, last_pe, last_total = capture_frame()
             frames.append(fi)
 
@@ -432,12 +629,13 @@ def simulate_cpp(
             "energy_drift": round(drift_percent, 4),
             "contacts_count": total_contacts,
             "energy": {
-                "kinetic": round(last_ke, 4),
-                "potential": round(last_pe, 4),
-                "total": round(last_total, 4),
+                "kinetic": last_ke,
+                "potential": last_pe,
+                "total": last_total,
                 "drift_percent": round(drift_percent, 4),
             },
             "engine_used": "cpp_realis_core",
+            "abi_info": cpp_api_info(),
             "warnings": warnings,
         }
     finally:

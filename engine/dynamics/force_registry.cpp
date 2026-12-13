@@ -1,4 +1,3 @@
-
 #include "force_registry.hpp"
 #include <algorithm>
 
@@ -21,10 +20,10 @@ void ForceRegistry::clear() {
     registrations.clear();
 }
 
-void ForceRegistry::update_forces(float dt) {
+void ForceRegistry::update_forces(Real dt) {
     for (auto& reg : registrations) {
         reg.fg->update_force(reg.body, dt);
     }
 }
 
-} 
+} // namespace realis

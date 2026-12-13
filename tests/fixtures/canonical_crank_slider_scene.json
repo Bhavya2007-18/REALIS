@@ -1,0 +1,124 @@
+{
+  "metadata": {
+    "id": "fixture_crank_slider",
+    "name": "Crank-Slider Canonical Fixture",
+    "schemaVersion": "2",
+    "createdAt": "2026-01-01T00:00:00.000Z",
+    "updatedAt": null
+  },
+  "units": {
+    "length": "m",
+    "mass": "kg",
+    "time": "s",
+    "angle": "rad",
+    "pixelsPerMetre": 1000
+  },
+  "objects": [
+    {
+      "id": "crank",
+      "name": "Crank",
+      "type": "cube",
+      "origin": "native3d",
+      "transform": {
+        "position": { "x": 0.025, "y": 0, "z": 0 },
+        "rotation": { "x": 0, "y": 0, "z": 0 },
+        "scale": { "x": 1, "y": 1, "z": 1 }
+      },
+      "geometry": {
+        "kind": "box",
+        "dimensions": { "x": 0.05, "y": 0.015, "z": 0.015 },
+        "radius": 0,
+        "parameters": { "width": 0.05, "height": 0.015, "depth": 0.015 }
+      },
+      "materialId": "steel",
+      "visible": true,
+      "physical": {
+        "mass": 0.0883125,
+        "restitution": 0.2,
+        "friction": 0.3,
+        "isStatic": false,
+        "simulable": true
+      },
+      "appearance": { "color": "#9ca3af" }
+    },
+    {
+      "id": "conrod",
+      "name": "Connecting Rod",
+      "type": "cube",
+      "origin": "native3d",
+      "transform": {
+        "position": { "x": 0.125, "y": 0, "z": 0 },
+        "rotation": { "x": 0, "y": 0, "z": 0 },
+        "scale": { "x": 1, "y": 1, "z": 1 }
+      },
+      "geometry": {
+        "kind": "box",
+        "dimensions": { "x": 0.15, "y": 0.012, "z": 0.012 },
+        "radius": 0,
+        "parameters": { "width": 0.15, "height": 0.012, "depth": 0.012 }
+      },
+      "materialId": "steel",
+      "visible": true,
+      "physical": {
+        "mass": 0.16956,
+        "restitution": 0.2,
+        "friction": 0.3,
+        "isStatic": false,
+        "simulable": true
+      },
+      "appearance": { "color": "#64748b" }
+    }
+  ],
+  "materials": [
+    {
+      "id": "steel",
+      "name": "Steel",
+      "density": 7850,
+      "restitution": 0.2,
+      "staticFriction": 0.4,
+      "dynamicFriction": 0.3,
+      "youngsModulusPa": 205000000000,
+      "poissonsRatio": 0.29,
+      "yieldStrengthPa": 310000000
+    }
+  ],
+  "constraints": [
+    {
+      "id": "j_crank_ground",
+      "type": "revolute",
+      "objectA": "ground",
+      "objectB": "crank",
+      "parameters": {
+        "axis": [0, 0, 1],
+        "motorEnabled": true,
+        "target_angular_velocity_rad_s": 10.0,
+        "max_torque_Nm": 50.0
+      }
+    }
+  ],
+  "forces": [],
+  "boundaryConditions": [
+    {
+      "id": "bc_conrod_default",
+      "targetBodyId": "conrod",
+      "mode": "pinned_bore_quasi_static"
+    }
+  ],
+  "meshSettings": {
+    "elementType": "C3D10",
+    "maxSizeM": 0.004
+  },
+  "environment": {
+    "gravity": { "x": 0, "y": -9.81, "z": 0 },
+    "coordinateConvention": "right-handed"
+  },
+  "simulationSettings": {
+    "dt": 0.001,
+    "subSteps": 1,
+    "fixedTimestep": true,
+    "integrator": "semi_implicit_euler",
+    "constraintIterations": 20,
+    "airResistance": 0,
+    "timeScale": 1
+  }
+}
