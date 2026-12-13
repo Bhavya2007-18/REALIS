@@ -6,6 +6,7 @@ class AIImportRequest(BaseModel):
     image: str = Field(..., description="Base64 encoded image or URL")
     user_prompt: Optional[str] = Field("", description="Optional text description")
     session_id: str = Field(..., description="UUID for the session")
+    force_hypothesis: Optional[str] = Field(None, description="Optional user-confirmed system hypothesis")
 
 # Phase 2: Geometry extraction
 class GeometryPrimitive(BaseModel):

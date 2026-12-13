@@ -22,15 +22,21 @@ export function integratePosition(body: PhysicsBody, dt: number): void {
   body.position.x += body.linearVelocity.x * dt;
   body.position.y += body.linearVelocity.y * dt;
   body.position.z += body.linearVelocity.z * dt;
-  // Quaternion update: q_dot = 0.5 * w * q
+  // Quaternion update: q_{n+1} = normalize(q_n + 0.5 * dt * w_pure * q_n)
   const halfDt = 0.5 * dt;
-  const qDot = {
+  const wPure = {
     x: body.angularVelocity.x * halfDt,
     y: body.angularVelocity.y * halfDt,
     z: body.angularVelocity.z * halfDt,
     w: 0,
   };
-  body.rotation = qNormalize(qMultiply(qDot, body.rotation));
+  const dq = qMultiply(wPure, body.rotation);
+  body.rotation = qNormalize({
+    x: body.rotation.x + dq.x,
+    y: body.rotation.y + dq.y,
+    z: body.rotation.z + dq.z,
+    w: body.rotation.w + dq.w,
+  });
 }
 
 export function clearForces(body: PhysicsBody): void {

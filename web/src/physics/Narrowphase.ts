@@ -78,7 +78,7 @@ function boxBox(a: PhysicsBody, b: PhysicsBody): ContactPoint | null {
     if (overlap < minOverlap) { minOverlap = overlap; bestAxis = n; }
   }
   if (v3Dot(bestAxis, d) < 0) bestAxis = v3Negate(bestAxis);
-  return { bodyAId: a.id, bodyBId: b.id, point: v3Add(a.position, v3Scale(b.position, 0.5)), normal: bestAxis, penetration: minOverlap };
+  return { bodyAId: a.id, bodyBId: b.id, point: v3Scale(v3Add(a.position, b.position), 0.5), normal: bestAxis, penetration: minOverlap };
 }
 
 function sphereCapsule(sphere: PhysicsBody, capsule: PhysicsBody): ContactPoint | null {
@@ -114,7 +114,7 @@ export function generateContactConstraints(
     constraints.push({
       id: `cn_${contact.bodyAId}_${contact.bodyBId}`, type: 'contact', bodyA: contact.bodyAId, bodyB: contact.bodyBId,
       jacobian: { linearA: v3Negate(contact.normal), angularA: v3Negate(v3Cross(rA, contact.normal)), linearB: contact.normal, angularB: v3Cross(rB, contact.normal) },
-      effectiveMass: 1 / Math.max(Knn, 1e-12), bias, lambda: 0, minLambda: -Infinity, maxLambda: Infinity,
+      effectiveMass: 1 / Math.max(Knn, 1e-12), bias, lambda: 0, minLambda: 0, maxLambda: Infinity,
       normal: contact.normal, penetration: contact.penetration,
       restitution: Math.min(bodyA.restitution, bodyB.restitution),
       friction: Math.sqrt(bodyA.friction * bodyB.friction),

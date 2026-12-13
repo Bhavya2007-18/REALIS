@@ -166,8 +166,9 @@ export default function SketchImportPanel() {
       if (shapes.length > 0) addShapes3D(shapes);
       if (newConstraints.length > 0) addConstraints(newConstraints);
 
-      // Switch to 3D view and simulate workspace so user sees the result
+      // Switch to 3D view and clear draft so SketchPreviewOverlay does not stay open
       setIs3DView(true);
+      setSketchDraft(null);
       setSketchImportOpen(false);
 
       // Pass shapes directly to avoid stale closure — runSimulation reads
@@ -308,6 +309,7 @@ export default function SketchImportPanel() {
         <input
           type="file" className="hidden" ref={fileInputRef}
           accept="image/*"
+          onChange={handleFileInput}
         />
         <div className="flex flex-col gap-1.5">
           <label className="text-[11px] font-medium text-gray-500 uppercase tracking-wider">

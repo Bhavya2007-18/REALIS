@@ -3,6 +3,20 @@
 #include <stdint.h>
 #include <stddef.h>
 
+#if defined(_WIN32)
+  #if defined(REALIS_BUILD_SHARED)
+    #define REALIS_API __declspec(dllexport)
+  #elif defined(REALIS_USE_SHARED)
+    #define REALIS_API __declspec(dllimport)
+  #else
+    #define REALIS_API
+  #endif
+#elif defined(__GNUC__) || defined(__clang__)
+  #define REALIS_API __attribute__((visibility("default")))
+#else
+  #define REALIS_API
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -107,36 +121,37 @@ typedef struct {
     size_t warning_count;
 } RealisSimState;
 
-RealisSim* realis_sim_create();
-void realis_sim_destroy(RealisSim* sim);
-int realis_sim_initialize(RealisSim* sim, const RealisSimConfig* config);
-void realis_sim_step(RealisSim* sim);
-void realis_sim_step_dt(RealisSim* sim, float dt);
-void realis_sim_reset(RealisSim* sim);
-void realis_sim_pause(RealisSim* sim);
-void realis_sim_resume(RealisSim* sim);
-int realis_sim_is_paused(RealisSim* sim);
+REALIS_API RealisSim* realis_sim_create();
+REALIS_API void realis_sim_destroy(RealisSim* sim);
+REALIS_API int realis_sim_initialize(RealisSim* sim, const RealisSimConfig* config);
+REALIS_API void realis_sim_step(RealisSim* sim);
+REALIS_API void realis_sim_step_dt(RealisSim* sim, float dt);
+REALIS_API void realis_sim_reset(RealisSim* sim);
+REALIS_API void realis_sim_pause(RealisSim* sim);
+REALIS_API void realis_sim_resume(RealisSim* sim);
+REALIS_API int realis_sim_is_paused(RealisSim* sim);
 
-RealisSimState realis_sim_get_state(RealisSim* sim);
-void realis_sim_set_state(RealisSim* sim, const RealisSimState* state);
+REALIS_API RealisSimState realis_sim_get_state(RealisSim* sim);
+REALIS_API void realis_sim_free_state(RealisSimState state);
+REALIS_API void realis_sim_set_state(RealisSim* sim, const RealisSimState* state);
 
-void realis_sim_add_body(RealisSim* sim, const RealisBodyDef* body);
-void realis_sim_remove_body(RealisSim* sim, const char* id);
-void realis_sim_add_constraint(RealisSim* sim, const RealisConstraintDef* constraint);
-void realis_sim_remove_constraint(RealisSim* sim, const char* id);
-void realis_sim_clear(RealisSim* sim);
+REALIS_API void realis_sim_add_body(RealisSim* sim, const RealisBodyDef* body);
+REALIS_API void realis_sim_remove_body(RealisSim* sim, const char* id);
+REALIS_API void realis_sim_add_constraint(RealisSim* sim, const RealisConstraintDef* constraint);
+REALIS_API void realis_sim_remove_constraint(RealisSim* sim, const char* id);
+REALIS_API void realis_sim_clear(RealisSim* sim);
 
-RealisFrameOutput realis_sim_get_frame(RealisSim* sim);
-void realis_sim_free_frame(RealisFrameOutput frame);
+REALIS_API RealisFrameOutput realis_sim_get_frame(RealisSim* sim);
+REALIS_API void realis_sim_free_frame(RealisFrameOutput frame);
 
-void realis_sim_apply_force(RealisSim* sim, const char* body_id, RealisVec3 force);
-void realis_sim_apply_torque(RealisSim* sim, const char* body_id, RealisVec3 torque);
-void realis_sim_set_velocity(RealisSim* sim, const char* body_id, RealisVec3 vel);
-void realis_sim_set_angular_velocity(RealisSim* sim, const char* body_id, RealisVec3 ang_vel);
-int realis_sim_has_body(RealisSim* sim, const char* id);
+REALIS_API void realis_sim_apply_force(RealisSim* sim, const char* body_id, RealisVec3 force);
+REALIS_API void realis_sim_apply_torque(RealisSim* sim, const char* body_id, RealisVec3 torque);
+REALIS_API void realis_sim_set_velocity(RealisSim* sim, const char* body_id, RealisVec3 vel);
+REALIS_API void realis_sim_set_angular_velocity(RealisSim* sim, const char* body_id, RealisVec3 ang_vel);
+REALIS_API int realis_sim_has_body(RealisSim* sim, const char* id);
 
-float realis_sim_compute_energy(RealisSim* sim);
-int realis_sim_validate(RealisSim* sim);
+REALIS_API float realis_sim_compute_energy(RealisSim* sim);
+REALIS_API int realis_sim_validate(RealisSim* sim);
 
 #ifdef __cplusplus
 }

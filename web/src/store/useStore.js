@@ -847,7 +847,9 @@ const useStore = create(temporal((set) => ({
         set({ isPlaying: playing });
     },
     currentFrameIndex: 0,
-    setCurrentFrameIndex: (index) => set({ currentFrameIndex: index }),
+    setCurrentFrameIndex: (index) => set((state) => ({
+        currentFrameIndex: typeof index === 'function' ? index(state.currentFrameIndex) : index
+    })),
 
 
     togglePlayback: () => set((state) => {

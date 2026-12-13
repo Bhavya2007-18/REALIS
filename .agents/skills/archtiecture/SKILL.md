@@ -7,23 +7,28 @@ description: Designs, analyzes, and maintains the architecture of REALIS, an AI-
 
 ## Purpose
 
-This skill governs the overall software architecture of REALIS.
+This skill governs the overall software architecture of REALIS under **Option A (Modular Web/Hybrid Engineering Platform)**.
 
-REALIS is an AI-powered interactive engineering and physics simulation
+REALIS is an interactive, verifiable engineering and physics simulation
 platform combining:
 
-- React frontend
-- Three.js / React Three Fiber 3D viewport
-- Zustand application state
-- Python / FastAPI backend
-- C++ physics engine
-- Simulation engine
-- Computer vision pipeline
-- AI / LLM context system
-- Scientific visualization
+- React 19 + Vite frontend (`web/`)
+- Three.js / React Three Fiber / Drei 3D viewport (`web/`)
+- Zustand/Zundo application state + canonical SI scene projection (`web/src/scene/`)
+- Python / FastAPI orchestration backend (`tools/server.py`)
+- C++17 deterministic real-time multibody engine (`engine/`, exposed via stable C ABI `simulation_c_api.h` to Python `ctypes` and Emscripten/WASM)
+- Pluggable external CAE solvers orchestrated via backend adapters: OpenCASCADE (`OCP`) for B-Rep CAD, Gmsh for meshing, CalculiX / Elmer / OpenFOAM / NVIDIA Warp for high-fidelity & GPU passes
+- Computer vision sketch-to-scene pipeline (`tools/sketch_ai/`)
+- Grounded AI / LLM context system (`/api/context`, `/api/chat`)
+- 3-Tier ASME V&V 10/20 verification & provenance reporting
+
+### Strategic Scope (v1 Domain)
+- **Initial domain**: Mechanical assemblies and mechanisms (crank–connecting-rod–piston, gear trains, revolute/prismatic/distance/fixed/spring joints, motors, reaction loads, structural FEM verification).
+- **Engineering claim**: REALIS quantifies predicted performance, identifies failure risks, and reports the solver provenance, assumptions, numerical drift, and uncertainty behind every result.
+- **Versioned geometry separation**: Maintain CAD geometry, render mesh, and solver mesh as distinct versioned artifacts so geometry changes explicitly invalidate stale meshes and simulation results.
 
 The architecture should allow these systems to work together as one
-coherent engineering environment.
+coherent, extensible engineering environment.
 
 ---
 

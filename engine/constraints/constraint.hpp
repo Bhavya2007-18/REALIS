@@ -46,6 +46,7 @@ public:
   
   
   virtual void pre_step(float dt) = 0;
+  virtual void update_limits() {}
 
   
   void apply_constraint_force(float lambda_val) {

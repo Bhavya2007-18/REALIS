@@ -1,6 +1,6 @@
 // REALIS PhysicsWorld — Body, Joint, and Force Field Management
 import type { PhysicsBody, PhysicsJoint, PhysicsForceField, BodyType, PhysicsGeometry, PhysicsMaterial } from './PhysicsWorld';
-import { v3, v3Zero, Vec3Zero, QuatIdentity, computeSphereInertia, computeBoxInertia, transformInertiaTensor, m3Identity } from './MathUtils';
+import { v3, Vec3Zero, QuatIdentity, computeSphereInertia, computeBoxInertia, transformInertiaTensor, m3Identity } from './MathUtils';
 
 let _bodyIdCounter = 0;
 let _jointIdCounter = 0;
@@ -46,11 +46,11 @@ export class BodyManager {
       mass: params.mass,
       invMass: params.type === 'static' ? 0 : 1 / params.mass,
       inertiaTensor: inertia,
-      invInertiaTensor: params.type === 'static' ? m3Identity() : (function computeInvInertia() {
+      invInertiaTensor: params.type === 'static' ? [[0, 0, 0], [0, 0, 0], [0, 0, 0]] : (function computeInvInertia() {
         const det = inertia[0][0] * (inertia[1][1] * inertia[2][2] - inertia[1][2] * inertia[2][1])
                   - inertia[0][1] * (inertia[1][0] * inertia[2][2] - inertia[1][2] * inertia[2][0])
                   + inertia[0][2] * (inertia[1][0] * inertia[2][1] - inertia[1][1] * inertia[2][0]);
-        if (Math.abs(det) < 1e-12) return m3Identity();
+        if (Math.abs(det) < 1e-12) return [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
         const invDet = 1 / det;
         return [
           [(inertia[1][1] * inertia[2][2] - inertia[1][2] * inertia[2][1]) * invDet,

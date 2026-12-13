@@ -51,7 +51,7 @@ void RigidFEMCoupler::check_node_collision(
             inside = true;
             float dist = std::sqrt(distSq);
             penetration = sphere->radius - dist;
-            normal = (R * p_local) * (1.0f / dist); 
+            normal = (dist > 1e-6f) ? ((R * p_local) * (1.0f / dist)) : Vec3(0.0f, 1.0f, 0.0f);
         }
     }
     

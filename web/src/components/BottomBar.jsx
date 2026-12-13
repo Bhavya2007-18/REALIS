@@ -88,7 +88,7 @@ export default function BottomBar() {
                     {fps} FPS | t={simTime.toFixed(2)}s
                 </div>
                 <div className="text-[10px] text-slate-500 font-mono">
-                    MM | KG | SEC
+                    M | KG | S (SI)
                 </div>
             </div>
         </footer>

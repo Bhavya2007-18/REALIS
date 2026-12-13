@@ -48,14 +48,25 @@ export default function AnalyzeWorkspace() {
     
     useEffect(() => {
         let raf;
+        let elapsedTime = 0;
         const engine = engineRef.current;
 
         const loop = () => {
             if (isPlaying) {
                 engine.update(0.016);
+                elapsedTime += 0.016;
                 const energy = engine.calculateEnergy();
                 setStats(energy);
-                addEnergySnapshot({ ...energy, time: Date.now() });
+                const ke = energy.kinetic ?? 0;
+                const pe = energy.potential ?? 0;
+                addEnergySnapshot({
+                    ke,
+                    pe,
+                    kinetic: ke,
+                    potential: pe,
+                    total: energy.total ?? (ke + pe),
+                    time: elapsedTime
+                });
 
                 if (selectedId) {
                     const body = engine.bodies.find(b => b.id === selectedId);
@@ -290,13 +301,13 @@ export default function AnalyzeWorkspace() {
                                     fill="none"
                                     stroke="#10b981"
                                     strokeWidth="2"
-                                    points={energyHistory.map((h, i) => `${(i / 200) * 350},${150 - (h.kinetic / maxEnergy) * 120}`).join(' ')}
+                                    points={energyHistory.map((h, i) => `${(i / 200) * 350},${150 - ((h.kinetic ?? h.ke ?? 0) / maxEnergy) * 120}`).join(' ')}
                                 />
                                 <polyline
                                     fill="none"
                                     stroke="#3b82f6"
                                     strokeWidth="2"
-                                    points={energyHistory.map((h, i) => `${(i / 200) * 350},${150 - (h.potential / maxEnergy) * 120}`).join(' ')}
+                                    points={energyHistory.map((h, i) => `${(i / 200) * 350},${150 - ((h.potential ?? h.pe ?? 0) / maxEnergy) * 120}`).join(' ')}
                                 />
                              </svg>
                              <div className="absolute top-2 right-2 flex flex-col gap-1">

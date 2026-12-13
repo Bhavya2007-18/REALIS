@@ -1,217 +1,86 @@
-# REALIS == Physics-Engine
+# REALIS — Engineering & Physics Simulation Platform
 
-**Real-time, , Engineered, Advanced Learning, Interactive Simulation**
+**Real-time, Engineered, Advanced Learning, Interactive Simulation**
 
-A deterministic physics engine built on the principle: **Physics flows one way**
+REALIS is a **modular web/hybrid engineering simulation environment** built on **One-Way Engineering Truth** and **Multi-Fidelity Think-and-Verify**:
 
 ```
-Python → Validation → C++ → Tests → Results
+Python (physics_lab/) → 3-Tier V&V → C++ (engine/) & External Solvers → Automated Tests → 3D Web Workspace (web/)
 ```
 
-## Philosophy
+> **Engineering Claim:** REALIS quantifies predicted mechanical performance, identifies failure risks, and reports the solver provenance, assumptions, numerical drift, and uncertainty behind every result.
 
-REALIS is not just a physics engine—it's a disciplined approach to computational physics where:
+## Architecture (Option A: Modular Web/Hybrid)
 
-- **Physics is discovered in Python** (physics_lab/)
-- **Physics is enforced in C++** (engine/)
-- **Physics is protected by tests** (tests/)
-- **Physics is demonstrated in examples** (examples/)
-- **Physics is documented in docs** (docs/)
+| Layer | Directory | Technology | Role |
+| :--- | :--- | :--- | :--- |
+| **Application & 3D Viewport** | `web/` | React 19, Vite, Three.js, React Three Fiber, Drei, Zustand/Zundo, Tailwind v4 | Interactive CAD/assembly editor, 3D visualization, energy/constraint telemetry, AI chat |
+| **Orchestration & API** | `tools/`, `core/` | Python, FastAPI, Pydantic, OpenCV, `ctypes` C-API bridge | Simulation API (`/simulate`), C++ solver bridge (`tools/cpp_bridge.py`), Python reference solver (`tools/physics/`), sketch-to-scene pipeline, AI context (`/api/context`), external solver orchestration |
+| **Native Real-Time Engine** | `engine/` | C++17 (`realis_core`), C ABI (`simulation_c_api.h`), Emscripten/WASM | Deterministic fixed-timestep rigid-body dynamics, contacts, constraints, motors, energy monitoring, 1D FEM/fluids |
+| **Physics Discovery** | `physics_lab/` | Python, NumPy | Mathematical derivation, analytical benchmarks, convergence & instability studies |
+| **Verification & Regression** | `tests/` | CTest (C++), `unittest`/`pytest` (Python), `node --test` (JS) | Unit, analytical physics, FEM, regression, and canonical scene round-trip tests |
+| **Engineering Docs & Skills** | `docs/`, `.agents/skills/`, `AGENTS.md` | Markdown | Assumptions, ASME V&V methodology, honest limitations, roadmap, agent skills |
 
-### The One Law
+### Multi-Fidelity Solver Strategy
+1. **Thought Sandbox (Real-Time):** Native C++17 `realis_core` (via C ABI shared library `realis_sim` / `ctypes` or WASM) for fixed-step multibody kinematics, joints, motors, collisions, and reaction loads.
+2. **Engineering Pass (Fast Analysis):** Reduced-order / GPU-accelerated models (e.g., NVIDIA Warp) as pluggable backend modules.
+3. **High-Fidelity Verification:** Pluggable external engineering solvers orchestrated from the unified canonical data model — **OpenCASCADE (`OCP`)** for exact B-Rep CAD, **Gmsh** for meshing, and **CalculiX / Elmer / OpenFOAM** for structural FEM, thermal, and CFD verification.
 
-**Never reverse the flow.** C++ never experiments. Python never guesses. Tests never compromise.
+### Initial v1 Domain Focus
+**Mechanical assemblies and mechanisms** (crank–connecting-rod–piston, gear trains, joints, motors): author or import parts, attach revolute/prismatic/distance/fixed/spring constraints and motors, run verified real-time multibody dynamics, inspect reaction loads and energy drift, and pass peak loads into structural FEM verification.
 
 ## Project Structure
 
 ```
 REALIS/
-│
-├── docs/              # Engineering documentation
-├── physics_lab/       # Python physics discovery 🔬
-├── engine/            # C++ physics enforcement ⚙️
-├── tests/             # Verification & regression 🧪
-├── tools/             # Glue & helpers 🛠️
-├── data/              # Truth storage 📊
-├── examples/          # Demonstrations
-└── build/             # Build artifacts
+├── AGENTS.md          # Authoritative engineering rules & architecture conventions
+├── docs/              # Assumptions, V&V methodology, limitations, roadmap, plans
+├── engine/            # C++17 real-time physics engine + C ABI + WASM target
+├── physics_lab/       # Python physics discovery & analytical benchmarks
+├── tools/             # FastAPI backend, C++ ctypes bridge, Python fallback solver, OpenCV sketch AI
+├── core/              # Sketch-to-simulation pipeline contracts
+├── web/               # React 19 + Three.js / R3F CAD & simulation workspace
+├── tests/             # C++ (CTest) and Python verification & regression suites
+├── data/              # Material properties, canonical scenes, reproducible results
+└── examples/          # C++ phase demonstrations
 ```
-
-### physics_lab/ - Where Physics Starts 
-
-Every physics concept begins here. Every experiment must:
-- **Plot** its results
-- **Log** energy and other conserved quantities
-- **Reveal** instability if it exists
-
-If physics is not proven here, it does not enter C++.
-
-**Domains:**
-- `core_math/` - Vectors, matrices, quaternions, units
-- `kinematics/` - Point motion and trajectories
-- `forces/` - Gravity, superposition, validation
-- `rigid_body/` - Inertia, torque, angular dynamics
-- `collisions/` - 1D, SAT, GJK algorithms
-- `constraints/` - Pendulums, joints, drift analysis
-- `integration/` - Euler, semi-implicit, Verlet, energy conservation
-- `multibody/` - Articulated chains and systems
-- `soft_body/` - Mass-spring, FEM
-- `fluids/` - SPH, Navier-Stokes
-- `thermo/` - Heat diffusion
-- `electromagnetism/` - Field simulations
-
-### engine/ - The Production Code
-
-C++ implementation following validated physics. No experimentation, no guessing.
-
-**Principles:**
-- Deterministic only
-- Fixed timestep only
-- No plotting, no visualization
-- Assumes physics is already correct
-
-**Modules:**
-- `math/` - Vector, matrix, quaternion primitives
-- `core/` - World, timestep, integrator
-- `dynamics/` - Rigid bodies, forces, inertia
-- `collision/` - Broadphase, narrowphase, contact solver
-- `constraints/` - Joints and constraint solvers
-- `multibody/` - Articulated body dynamics (Featherstone)
-- `softbody/` - Cloth and deformable bodies
-- `fluids/` - SPH core implementation
-- `energy/` - Energy monitoring and conservation
-- `debug/` - Vector drawing and metrics
-- `io/` - Scene loading and result writing
-
-### tests/ - Truth Protection
-
-Every bug gets a test before fixing. No regression allowed.
-
-- `unit/` - Component-level tests
-- `physics/` - Physics correctness tests
-- `regression/` - Long-term stability tests
-
-### tools/ - Integration Layer
-
-Where Python meets C++, but nowhere else.
-
-- `python_bindings/` - Python bindings to C++ engine
-- `visualization/` - Debug viewers and plotters
-- `converters/` - Data format converters
-
-### Running the Python Backend
-
-The FastAPI server in `tools/server.py` requires Python dependencies. Install them from the **root** directory:
-
-```bash
-cd REALIS
-pip install -r requirements.txt
-```
-
-Then start the server:
-
-```bash
-cd tools
-uvicorn server:app --reload --port 8000
-```
-
-**Note:** Do NOT run `pip install` from the `web/` directory, as that is a Node.js/Vite frontend project with a separate `package.json` and `node_modules`.
-
-### data/ - Reproducible Truth
-
-- `materials/` - Material properties database
-- `scenes/` - Scene definitions
-- `results/` - Simulation results (reproducible)
-
-### examples/ - Living Demonstrations
-
-If an example breaks, the engine has regressed.
-
-- `falling_box/` - Basic dynamics
-- `double_pendulum/` - Chaotic systems
-- `cloth_drop/` - Soft body physics
-- `water_splash/` - Fluid simulation
-
-### docs/ - Engineering Discipline
-
-A physics engine without documentation is not engineering.
-
-- `assumptions.md` - Core assumptions and coordinate systems
-- `validation.md` - Validation methodology
-- `limitations.md` - Known limitations and boundaries
-- `roadmap.md` - Development roadmap
 
 ## Quick Start
 
-### Prerequisites
-
-- Python 3.8+
-- C++17 compiler (MSVC, GCC, or Clang)
-- CMake 3.15+
-
-### Running Physics Experiments
+### 1. Build & Test the C++ Engine + Shared Library (`realis_sim`)
+Prerequisites: CMake 3.15+, C++17 compiler (MSVC, GCC, or Clang).
 
 ```bash
-# Navigate to physics lab
-cd physics_lab/kinematics
-
-# Run an experiment
-python point_motion.py
-```
-
-Every experiment will generate plots and energy logs.
-
-### Building the C++ Engine
-
-```bash
-# Create build directory
 mkdir build
 cd build
-
-# Configure and build
 cmake ../engine
 cmake --build .
+ctest --output-on-failure
 ```
 
-### Running Tests
+Building `realis_sim_shared` places the native C-API library (`realis_sim.dll` / `librealis_sim.so`) in `build/`, which `tools/cpp_bridge.py` automatically detects at startup.
+
+### 2. Run the Python Backend & Tests
+Install dependencies from the repository **root** (do not run `pip install` inside `web/`):
 
 ```bash
-# From build directory
-ctest
+pip install -r requirements.txt
+python -m unittest discover -s tests/python -v
+uvicorn tools.server:app --reload --port 8000
 ```
 
-## Development Workflow
+Check solver status at `http://localhost:8000/health` — it reports honestly whether `cpp_realis_core` or `python_reference_v0.2` is active.
 
-```mermaid
-graph TD
-    A[Research Physics in Python] --> B[Validate with Experiments]
-    B --> C[Plot & Log Results]
-    C --> D{Physics Correct?}
-    D -->|No| A
-    D -->|Yes| E[Implement in C++]
-    E --> F[Write Tests]
-    F --> G[Run Regression]
-    G --> H{Tests Pass?}
-    H -->|No| E
-    H -->|Yes| I[Document]
-    I --> J[Create Example]
+### 3. Run the Frontend Workspace & Tests
+
+```bash
+cd web
+npm install
+npm test
+npm run dev
 ```
 
 ## Contributing
-
-Before contributing:
-1. Read `docs/assumptions.md` - Understand the foundation
-2. Read `docs/validation.md` - Know how we validate
-3. Follow the one-way flow - Python → C++ → Tests
-
-## License
-
-[To be determined]
-
-## Contact
-
-[to be determined]
-
----
-
-**Remember:** Physics flows one way. Never reverse it.
+1. Read [AGENTS.md](AGENTS.md), [docs/assumptions.md](docs/assumptions.md), and [docs/validation.md](docs/validation.md).
+2. Follow **One-Way Engineering Truth**: validate math & conservation in `physics_lab/` before implementing in `engine/`, and add automated regression tests in `tests/`.
+3. Never commit fabricated UI metrics or silently swallow solver/validation errors.

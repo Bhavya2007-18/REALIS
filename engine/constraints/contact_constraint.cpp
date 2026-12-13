@@ -1,5 +1,6 @@
 
 #include "contact_constraint.hpp"
+#include <algorithm>
 #include <cmath>
 
 namespace realis {
@@ -109,11 +110,13 @@ void FrictionConstraint::pre_step(float dt) {
     float invMassSum = bodyA->inv_mass + bodyB->inv_mass;
     effectiveMass = (invMassSum > 0) ? 1.0f / invMassSum : 0.0f;
     
-    bias = 0.0f; 
-    
-    
+    bias = 0.0f;
+    update_limits();
+}
+
+void FrictionConstraint::update_limits() {
     if (normal_constraint) {
-        float limit = friction_coeff * normal_constraint->lambda;
+        float limit = friction_coeff * std::max(0.0f, normal_constraint->lambda);
         minLambda = -limit;
         maxLambda = limit;
     }

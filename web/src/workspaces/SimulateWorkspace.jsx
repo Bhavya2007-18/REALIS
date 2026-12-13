@@ -112,7 +112,7 @@ export default function SimulateWorkspace() {
     const toggleDebugPhysics = useStore(state => state.toggleDebugPhysics);
     const addShape3D = useStore(state => state.addShape3D);
     const addConstraint = useStore(state => state.addConstraint);
-    const deleteObject = useStore(state => state.deleteObject);
+    const deleteObject = useStore(state => state.deleteEntities || state.deleteObjects);
 
     const [selectedObjectIds, setSelectedObjectIds] = useState([]);
 
@@ -133,14 +133,7 @@ export default function SimulateWorkspace() {
     const simulationPreset = useStore(state => state.simulationPreset);
     const ActiveLab = LAB_SCREENS[simulationPreset] || null;
     const isV6Active = simulationPreset === 'v6_engine_simulation';
-    const isFreeFallActive = simulationPreset === 'free_fall';
-    const isProjectileActive = simulationPreset === 'projectile_motion';
-    const isPendulumActive = simulationPreset === 'single_pendulum';
-    const isDoublePendulumActive = simulationPreset === 'double_pendulum';
-    const isSpringOscillatorActive = simulationPreset === 'spring_oscillator';
-    const isOrbitalActive = simulationPreset === 'orbital_mechanics';
-    const isInclinedRampActive = simulationPreset === 'inclined_friction_ramp';
-    const isLabActive = isFreeFallActive || isProjectileActive || isPendulumActive || isDoublePendulumActive || isSpringOscillatorActive || isOrbitalActive || isInclinedRampActive;
+    const isLabActive = Boolean(ActiveLab);
     const isMechanicalAssemblyPreset = simulationPreset === 'shaft_ring_assembly';
     const v6SolverRef = useRef(null);
     const v6RenderAdapterRef = useRef(new V6RenderAdapter());
@@ -281,8 +274,9 @@ export default function SimulateWorkspace() {
                 return;
             }
 
-            // Fixed-step accumulator (Gaffer on Games / R3F-Rapier pattern).
-            const clampedDelta = Math.min(Math.max(elapsed, 0), FIXED_STEP.MAX_FRAME_DT);
+            // Fixed-step accumulator scaled by user timeScale setting.
+            const timeScale = useStore.getState().simulationSettings?.timeScale || 1.0;
+            const clampedDelta = Math.min(Math.max(elapsed, 0), FIXED_STEP.MAX_FRAME_DT) * timeScale;
             accumulatorRef.current += clampedDelta;
             const fixedDt = mechSolver.current.settings?.timeStep ?? SIM_UNITS.TARGET_FRAME_DT;
 
@@ -695,8 +689,9 @@ export default function SimulateWorkspace() {
                     <button
                         onClick={() => {
                             addShape3D({
-                                type: 'rect',
+                                type: 'cube',
                                 position: [0, 50, 0],
+                                rotation: [0, 0, 0],
                                 params: { width: 30, height: 30, depth: 30 },
                                 color: '#10b981',
                                 mass: 2.0,
@@ -713,10 +708,10 @@ export default function SimulateWorkspace() {
                     <button
                         onClick={() => {
                             addShape3D({
-                                type: 'rect',
+                                type: 'cube',
                                 position: [0, 120, 0],
                                 params: { width: 160, height: 12, depth: 30 },
-                                rotation: -20,
+                                rotation: [0, 0, (-20 * Math.PI) / 180],
                                 isStatic: true,
                                 color: '#64748b',
                                 friction: 0.4
@@ -805,8 +800,8 @@ export default function SimulateWorkspace() {
 
                         {/* Debug Physics Specific Overlays (Bounding Boxes, Contact Points, Normals, Sleeping) */}
                         {debugPhysics.enabled && renderBodies.map(b => {
-                            const px = b.position?.x ?? b.cx ?? b.x ?? 0;
-                            const py = b.position?.y ?? b.cy ?? b.y ?? 0;
+                            const px = Array.isArray(b.position) ? b.position[0] : (b.position?.x ?? b.cx ?? b.x ?? 0);
+                            const py = Array.isArray(b.position) ? b.position[1] : (b.position?.y ?? b.cy ?? b.y ?? 0);
                             const r = b.radius ?? b.r ?? 15;
                             const w = b.width ?? b.dimensions?.x ?? (r * 2);
                             const h = b.height ?? b.dimensions?.y ?? (r * 2);
@@ -912,7 +907,22 @@ export default function SimulateWorkspace() {
                             onClick={() => {
                                 if (!isPlaying && mechSolver.current) {
                                     mechSolver.current.step();
-                                    setSimulationState({ time: mechSolver.current.time, energy: mechSolver.current.getSnapshot().energy });
+                                    const snapshot = mechSolver.current.getSnapshot();
+                                    const updated = renderBodiesRef.current.map(rb => {
+                                        const sb = snapshot.bodies.find(b => b.id === rb.id);
+                                        if (!sb) return rb;
+                                        const pos = Array.isArray(sb.position)
+                                            ? sb.position
+                                            : [sb.position?.x || 0, sb.position?.y || 0, sb.position?.z || 0];
+                                        const rot = Array.isArray(sb.rotation)
+                                            ? sb.rotation
+                                            : [sb.rotation?.x || 0, sb.rotation?.y || 0, sb.rotation?.z || 0];
+                                        return { ...rb, position: pos, rotation: rot };
+                                    });
+                                    renderBodiesRef.current = updated;
+                                    setRenderBodies(updated);
+                                    setVectors(snapshot.vectors || []);
+                                    setSimulationState({ time: snapshot.time, energy: snapshot.energy });
                                 }
                             }}
                             className="p-2 text-slate-400 hover:text-white transition-colors cursor-pointer bg-white/5 hover:bg-white/10 rounded-lg"

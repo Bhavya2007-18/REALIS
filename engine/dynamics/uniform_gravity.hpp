@@ -6,22 +6,28 @@ namespace realis {
 
 class UniformGravityField : public ForceField {
 public:
-  UniformGravityField(float g = 9.81f) : g_accel(g) {}
+  Vec3 gravity;
+
+  explicit UniformGravityField(float g = 9.81f) : gravity(0.0f, -g, 0.0f) {}
+  explicit UniformGravityField(const Vec3 &g_vec) : gravity(g_vec) {}
 
   Vec3 compute_force(const RigidBody &body) const override {
-    
-    return Vec3(0, -g_accel * body.mass, 0);
+    if (body.inv_mass <= 0.0f) {
+      return Vec3(0.0f, 0.0f, 0.0f);
+    }
+    return gravity * body.mass;
   }
 
   float compute_potential_energy(const RigidBody &body) const override {
-    
-    return body.mass * g_accel * body.position.y;
+    if (body.inv_mass <= 0.0f) {
+      return 0.0f;
+    }
+    return -body.mass * gravity.dot(body.position);
   }
 
-  float get_g() const { return g_accel; }
-
-private:
-  float g_accel;
+  void set_gravity(const Vec3 &g_vec) { gravity = g_vec; }
+  Vec3 get_gravity() const { return gravity; }
+  float get_g() const { return -gravity.y; }
 };
 
-} 
+} // namespace realis

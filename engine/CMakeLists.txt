@@ -1,9 +1,10 @@
 cmake_minimum_required(VERSION 3.15)
-project(REALIS VERSION 0.1.0 LANGUAGES CXX)
+project(REALIS VERSION 0.2.0 LANGUAGES CXX)
 
 # C++17 standard
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 # Compiler warnings
 if(MSVC)
@@ -12,7 +13,7 @@ else()
     add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
 
-# Source files (Phase 4 - Collisions & Contacts)
+# Core engine library sources (C ABI compiled in dedicated targets to avoid duplicate symbols)
 set(REALIS_SOURCES
     math/vec3.cpp
     math/quat.cpp
@@ -39,94 +40,114 @@ set(REALIS_SOURCES
     cad/cad_importer.cpp
     cad/cad_validator.cpp
     geometry/contact_generator.cpp
-    
-    # Phase 7: Geometry Layer
     geometry/topology_validator.cpp
     geometry/mesh_quality.cpp
-    
     simulation/rigid_body_simulation.cpp
-    simulation/simulation_c_api.cpp
-    
     coupling/rigid_fem_coupler.cpp
     energy/energy_monitor.cpp
     fluids/compressible_1d.cpp
 )
 
-# Header include directories
-include_directories(
-    ${CMAKE_CURRENT_SOURCE_DIR}
-)
+include_directories(${CMAKE_CURRENT_SOURCE_DIR})
 
-# Build library
-add_library(realis_core ${REALIS_SOURCES})
+# Static core library
+add_library(realis_core STATIC ${REALIS_SOURCES})
 
-# Build Demo Targets
+# Static C API library (for C++ unit/verification tests)
+add_library(realis_c_api STATIC simulation/simulation_c_api.cpp)
+target_link_libraries(realis_c_api PUBLIC realis_core)
+
+# Native Shared Library C ABI (consumed by tools/cpp_bridge.py via ctypes; avoids pybind11 ABI issues)
+if(NOT EMSCRIPTEN)
+    add_library(realis_sim_shared SHARED simulation/simulation_c_api.cpp)
+    target_compile_definitions(realis_sim_shared PRIVATE REALIS_BUILD_SHARED)
+    target_link_libraries(realis_sim_shared PRIVATE realis_core)
+    set_target_properties(realis_sim_shared PROPERTIES OUTPUT_NAME "realis_sim")
+endif()
+
+# Demo targets
 add_executable(phase1_point_mass ../examples/phase1_point_mass.cpp)
-target_link_libraries(phase1_point_mass realis_core)
+target_link_libraries(phase1_point_mass PRIVATE realis_core)
 
 add_executable(phase2_energy_drift ../examples/phase2_energy_drift.cpp)
-target_link_libraries(phase2_energy_drift realis_core)
+target_link_libraries(phase2_energy_drift PRIVATE realis_core)
 
 add_executable(phase3_rotation ../examples/phase3_rotation.cpp)
-target_link_libraries(phase3_rotation realis_core)
+target_link_libraries(phase3_rotation PRIVATE realis_core)
 
 add_executable(phase4_collision ../examples/phase4_collision.cpp)
-target_link_libraries(phase4_collision realis_core)
+target_link_libraries(phase4_collision PRIVATE realis_core)
 
 add_executable(phase5_compressible ../examples/phase5_compressible.cpp)
-target_link_libraries(phase5_compressible realis_core)
+target_link_libraries(phase5_compressible PRIVATE realis_core)
 
 add_executable(phase6_multiphysics ../examples/phase6_multiphysics.cpp)
-target_link_libraries(phase6_multiphysics realis_core)
+target_link_libraries(phase6_multiphysics PRIVATE realis_core)
 
 add_executable(phase7_geometry ../examples/phase7_geometry.cpp)
-target_link_libraries(phase7_geometry realis_core)
+target_link_libraries(phase7_geometry PRIVATE realis_core)
 
 add_executable(phase8_verification ../examples/phase8_verification.cpp)
-target_link_libraries(phase8_verification realis_core)
-
-add_executable(verify_resting_block ../tests/verification/verify_resting_block.cpp)
-target_link_libraries(verify_resting_block realis_core)
-
-add_executable(verify_sliding_block ../tests/verification/verify_sliding_block.cpp)
-target_link_libraries(verify_sliding_block realis_core)
-
-add_executable(verify_stacking ../tests/verification/verify_stacking.cpp)
-target_link_libraries(verify_stacking realis_core)
-
-# Phase 4A: 1D FEM Verification
-add_executable(verify_bar1d ../tests/fem/verify_bar1d.cpp)
-target_link_libraries(verify_bar1d realis_core)
+target_link_libraries(phase8_verification PRIVATE realis_core)
 
 # CLI Simulator Bridge
 add_executable(realis_simulator ../tools/realis_simulator.cpp)
-target_link_libraries(realis_simulator realis_core)
+target_link_libraries(realis_simulator PRIVATE realis_core)
 
-# Python Bindings (PyBind11) - DISABLED due to binary compatibility issues on Windows
-# add_subdirectory(../tools/pybind11 pybind11)
-# pybind11_add_module(py_realis ../tools/python_bindings/py_realis.cpp)
-# target_link_libraries(py_realis PUBLIC realis_core)
+# Testing & Verification Suite (CTest)
+enable_testing()
+
+add_executable(test_vec3 ../tests/unit/test_vec3.cpp)
+target_link_libraries(test_vec3 PRIVATE realis_core)
+add_test(NAME unit_vec3 COMMAND test_vec3)
+
+add_executable(test_quat ../tests/unit/test_quat.cpp)
+target_link_libraries(test_quat PRIVATE realis_core)
+add_test(NAME unit_quat COMMAND test_quat)
+
+add_executable(test_free_fall ../tests/physics/test_free_fall.cpp)
+target_link_libraries(test_free_fall PRIVATE realis_core)
+add_test(NAME physics_free_fall COMMAND test_free_fall)
+
+add_executable(test_collision ../tests/physics/test_collision.cpp)
+target_link_libraries(test_collision PRIVATE realis_core)
+add_test(NAME physics_collision COMMAND test_collision)
+
+add_executable(long_run_stability ../tests/regression/long_run_stability.cpp)
+target_link_libraries(long_run_stability PRIVATE realis_core)
+add_test(NAME regression_long_run_stability COMMAND long_run_stability)
+
+add_executable(verify_resting_block ../tests/verification/verify_resting_block.cpp)
+target_link_libraries(verify_resting_block PRIVATE realis_core)
+add_test(NAME verify_resting_block COMMAND verify_resting_block)
+
+add_executable(verify_sliding_block ../tests/verification/verify_sliding_block.cpp)
+target_link_libraries(verify_sliding_block PRIVATE realis_core)
+add_test(NAME verify_sliding_block COMMAND verify_sliding_block)
+
+add_executable(verify_stacking ../tests/verification/verify_stacking.cpp)
+target_link_libraries(verify_stacking PRIVATE realis_core)
+add_test(NAME verify_stacking COMMAND verify_stacking)
+
+add_executable(verify_bar1d ../tests/fem/verify_bar1d.cpp)
+target_link_libraries(verify_bar1d PRIVATE realis_core)
+add_test(NAME fem_verify_bar1d COMMAND verify_bar1d)
+
+add_executable(test_c_api ../tests/verification/test_c_api.cpp)
+target_link_libraries(test_c_api PRIVATE realis_c_api)
+add_test(NAME verification_c_api COMMAND test_c_api)
 
 # Emscripten/WASM Build Target
 if(EMSCRIPTEN)
     add_executable(realis_sim_wasm simulation/simulation_c_api.cpp)
-    target_link_libraries(realis_sim_wasm realis_core)
+    target_link_libraries(realis_sim_wasm PRIVATE realis_core)
     set_target_properties(realis_sim_wasm PROPERTIES
         OUTPUT_NAME "realis_sim"
         SUFFIX ".js"
     )
-    target_compile_options(realis_sim_wasm PRIVATE
-        -sEXPORTED_FUNCTIONS="['_realis_sim_create','_realis_sim_destroy','_realis_sim_initialize','_realis_sim_step','_realis_sim_step_dt','_realis_sim_reset','_realis_sim_pause','_realis_sim_resume','_realis_sim_is_paused','_realis_sim_get_state','_realis_sim_set_state','_realis_sim_add_body','_realis_sim_remove_body','_realis_sim_add_constraint','_realis_sim_remove_constraint','_realis_sim_clear','_realis_sim_get_frame','_realis_sim_free_frame','_realis_sim_apply_force','_realis_sim_apply_torque','_realis_sim_set_velocity','_realis_sim_set_angular_velocity','_realis_sim_has_body','_realis_sim_compute_energy','_realis_sim_validate']"
-        -sEXPORTED_RUNTIME_METHODS="['ccall','cwrap','HEAPF32','HEAPU8','malloc','free']"
-        -sMODULARIZE=1
-        -sEXPORT_NAME="createRealisSim"
-        -sENVIRONMENT="web"
-        -sALLOW_MEMORY_GROWTH=1
-        -sINITIAL_MEMORY=64MB
-        -sNO_EXIT_RUNTIME=1
-    )
+    set(REALIS_WASM_EXPORTS "['_realis_sim_create','_realis_sim_destroy','_realis_sim_initialize','_realis_sim_step','_realis_sim_step_dt','_realis_sim_reset','_realis_sim_pause','_realis_sim_resume','_realis_sim_is_paused','_realis_sim_get_state','_realis_sim_free_state','_realis_sim_set_state','_realis_sim_add_body','_realis_sim_remove_body','_realis_sim_add_constraint','_realis_sim_remove_constraint','_realis_sim_clear','_realis_sim_get_frame','_realis_sim_free_frame','_realis_sim_apply_force','_realis_sim_apply_torque','_realis_sim_set_velocity','_realis_sim_set_angular_velocity','_realis_sim_has_body','_realis_sim_compute_energy','_realis_sim_validate']")
     target_link_options(realis_sim_wasm PRIVATE
-        -sEXPORTED_FUNCTIONS="['_realis_sim_create','_realis_sim_destroy','_realis_sim_initialize','_realis_sim_step','_realis_sim_step_dt','_realis_sim_reset','_realis_sim_pause','_realis_sim_resume','_realis_sim_is_paused','_realis_sim_get_state','_realis_sim_set_state','_realis_sim_add_body','_realis_sim_remove_body','_realis_sim_add_constraint','_realis_sim_remove_constraint','_realis_sim_clear','_realis_sim_get_frame','_realis_sim_free_frame','_realis_sim_apply_force','_realis_sim_apply_torque','_realis_sim_set_velocity','_realis_sim_set_angular_velocity','_realis_sim_has_body','_realis_sim_compute_energy','_realis_sim_validate']"
+        -sEXPORTED_FUNCTIONS=${REALIS_WASM_EXPORTS}
         -sEXPORTED_RUNTIME_METHODS="['ccall','cwrap','HEAPF32','HEAPU8','malloc','free']"
         -sMODULARIZE=1
         -sEXPORT_NAME="createRealisSim"
@@ -138,11 +159,14 @@ if(EMSCRIPTEN)
 endif()
 
 # Install rules
-install(TARGETS realis_core DESTINATION lib)
-install(DIRECTORY 
-    math core dynamics collision constraints multibody softbody fluids energy debug io fem
+install(TARGETS realis_core realis_c_api DESTINATION lib)
+if(NOT EMSCRIPTEN)
+    install(TARGETS realis_sim_shared DESTINATION lib)
+endif()
+install(DIRECTORY
+    math core dynamics collision constraints cad geometry simulation coupling fluids energy fem verification
     DESTINATION include/realis
-    FILES_MATCHING PATTERN "*.hpp"
+    FILES_MATCHING PATTERN "*.hpp" PATTERN "*.h"
 )
 
 message(STATUS "REALIS Physics Engine Configuration Complete")

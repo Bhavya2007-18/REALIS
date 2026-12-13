@@ -10,7 +10,7 @@ class Sphere : public Shape {
 public:
     float radius;
 
-    Sphere(float r) : Shape(ShapeType::SPHERE), radius(r) {
+    Sphere(float r = 0.5f) : Shape(ShapeType::SPHERE), radius(r) {
         aabb_min = Vec3(-r, -r, -r);
         aabb_max = Vec3(r, r, r);
     }

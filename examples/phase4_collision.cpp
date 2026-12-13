@@ -6,6 +6,7 @@
 #include "../engine/core/world.hpp"
 #include "../engine/dynamics/contact_resolver.hpp"
 #include "../engine/dynamics/rigid_body.hpp"
+#include "../engine/geometry/sphere.hpp"
 #include <cmath>
 #include <iomanip>
 #include <iostream>
@@ -19,18 +20,23 @@ void run_collision_test() {
   std::cout << "Scenario: Two spheres colliding head-on" << std::endl;
 
   
+  geometry::Sphere sphere_a(0.5f);
   RigidBody body_a;
   body_a.position = Vec3(-2.0f, 0.0f, 0.0f);
   body_a.velocity = Vec3(2.0f, 0.0f, 0.0f);
   body_a.mass = 1.0f;
   body_a.inv_mass = 1.0f;
+  body_a.restitution = 0.5f;
+  body_a.shape = &sphere_a;
 
-  
+  geometry::Sphere sphere_b(0.5f);
   RigidBody body_b;
   body_b.position = Vec3(2.0f, 0.0f, 0.0f);
   body_b.velocity = Vec3(0.0f, 0.0f, 0.0f);
   body_b.mass = 1.0f;
   body_b.inv_mass = 1.0f;
+  body_b.restitution = 0.5f;
+  body_b.shape = &sphere_b;
 
   float dt = 0.01f;
   float duration = 3.0f;

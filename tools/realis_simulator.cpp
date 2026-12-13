@@ -10,6 +10,7 @@
 #include "../engine/geometry/sphere.hpp"
 #include "../engine/dynamics/uniform_gravity.hpp"
 #include "../engine/dynamics/point_gravity.hpp"
+#include <cmath>
 #include <iomanip>
 #include <iostream>
 #include <sstream>
@@ -40,15 +41,16 @@ int main() {
 
     if (cmd == "SET_DT") {
       ss >> dt;
+      world.set_dt(dt);
     } else if (cmd == "SET_DURATION") {
       ss >> duration;
     } else if (cmd == "SET_SUBSTEPS") {
       ss >> sub_steps;
+      if (sub_steps < 1) sub_steps = 1;
     } else if (cmd == "SET_GRAVITY") {
       float gx, gy, gz;
       ss >> gx >> gy >> gz;
-      
-      world.add_force_field(new UniformGravityField(std::abs(gy)));
+      world.add_force_field(new UniformGravityField(Vec3(gx, gy, gz)));
     } else if (cmd == "ADD_POINT_GRAVITY") {
       float cx, cy, cz, strength;
       ss >> cx >> cy >> cz >> strength;
@@ -196,8 +198,25 @@ int main() {
         world.add_constraint(lc);
       }
     } else if (cmd == "ADD_SLIDER_LOCK") {
-      
-      
+      std::string idA, idB;
+      float ax, ay, az;
+      ss >> idA >> idB >> ax >> ay >> az;
+      RigidBody *bodyA = nullptr, *bodyB = nullptr;
+      for (size_t i = 0; i < objectIds.size(); ++i) {
+        if (objectIds[i] == idA)
+          bodyA = world.bodies[i];
+        if (objectIds[i] == idB)
+          bodyB = world.bodies[i];
+      }
+      if (bodyA && bodyB) {
+        Vec3 axis = Vec3(ax, ay, az).normalized();
+        Vec3 t1 = (std::abs(axis.x) >= 0.57735f)
+                      ? Vec3(axis.y, -axis.x, 0.0f).normalized()
+                      : Vec3(0.0f, axis.z, -axis.y).normalized();
+        Vec3 t2 = axis.cross(t1).normalized();
+        world.add_constraint(new LinearConstraint(bodyA, bodyB, Vec3(0, 0, 0), Vec3(0, 0, 0), t1));
+        world.add_constraint(new LinearConstraint(bodyA, bodyB, Vec3(0, 0, 0), Vec3(0, 0, 0), t2));
+      }
     } else if (cmd == "SET_VELOCITY") {
       std::string id;
       float vx, vy, vz, wax, way, waz;
@@ -212,6 +231,8 @@ int main() {
     } else if (cmd == "RUN") {
       std::cout << "START_SIMULATION" << std::endl;
       int steps = static_cast<int>(duration / dt);
+      float sub_dt = dt / static_cast<float>(sub_steps);
+      world.set_dt(sub_dt);
       for (int i = 0; i <= steps; ++i) {
         float t = i * dt;
         std::cout << "FRAME " << t << std::endl;

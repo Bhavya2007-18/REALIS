@@ -1,5 +1,6 @@
 #pragma once
 #include "constraint.hpp"
+#include <algorithm>
 #include <cmath>
 
 namespace realis {
@@ -15,46 +16,38 @@ public:
     float stiffness;
     float damping;
 
-    HingeConstraint(RigidBody* a, RigidBody* b)
-        : Constraint(a, b), anchor_a(0, 0, 0), anchor_b(0, 0, 0), 
-          axis(0, 0, 1), angle(0), min_angle(-3.14159f), max_angle(3.14159f),
-          stiffness(100.0f), damping(5.0f) {}
+    HingeConstraint(RigidBody* a, RigidBody* b = nullptr)
+        : Constraint(a, b), anchor_a(0, 0, 0), anchor_b(0, 0, 0),
+          axis(0, 0, 1), angle(0.0f), min_angle(-3.14159265f), max_angle(3.14159265f),
+          stiffness(0.0f), damping(0.0f) {}
 
     void pre_step(float dt) override {
-        if (!bodyA || !bodyB) return;
+        (void)dt;
+        if (!bodyA) return;
 
-        Quat qA = bodyA->orientation;
-        Quat qB = bodyB->orientation;
-        Quat qA_inv(qA.w, -qA.x, -qA.y, -qA.z);
-        Quat qB_inv(qB.w, -qB.x, -qB.y, -qB.z);
+        Vec3 local_axis = axis.magnitude() > 1e-6f ? axis.normalized() : Vec3(0, 0, 1);
+        Vec3 world_axis = bodyA->orientation.rotate(local_axis).normalized();
 
-        Vec3 world_axis_a = qA * axis * qA_inv;
-        Vec3 world_axis_b = qB * axis * qB_inv;
+        // Compute twist angle between bodies about world_axis using an orthogonal reference.
+        Vec3 ref_local = (std::abs(local_axis.x) < 0.9f)
+            ? Vec3(1.0f, 0.0f, 0.0f).cross(local_axis).normalized()
+            : Vec3(0.0f, 1.0f, 0.0f).cross(local_axis).normalized();
+        Vec3 ref_a = bodyA->orientation.rotate(ref_local);
+        Vec3 ref_b = bodyB ? bodyB->orientation.rotate(ref_local) : ref_local;
 
-        Vec3 world_anchor_a = bodyA->position + (qA * anchor_a * qA_inv);
-        Vec3 world_anchor_b = bodyB->position + (qB * anchor_b * qB_inv);
+        float sin_a = ref_a.cross(ref_b).dot(world_axis);
+        float cos_a = ref_a.dot(ref_b);
+        angle = std::atan2(sin_a, cos_a);
 
-        Vec3 r_a = world_anchor_a - bodyA->position;
-        Vec3 r_b = world_anchor_b - bodyB->position;
+        // Angular motor / limit row about the hinge axis.
+        linearA = Vec3(0.0f, 0.0f, 0.0f);
+        linearB = Vec3(0.0f, 0.0f, 0.0f);
+        angularA = world_axis * -1.0f;
+        angularB = bodyB ? world_axis : Vec3(0.0f, 0.0f, 0.0f);
 
-        linearA = world_axis_a.cross(r_a) * -1.0f;
-        linearB = world_axis_b.cross(r_b);
-
-        angularA = world_axis_a * -1.0f;
-        angularB = world_axis_b;
-
-        float current_angle = std::atan2(
-            (world_axis_a.cross(world_axis_b)).dot(world_axis_a),
-            world_axis_a.dot(world_axis_b)
-        );
-        angle = current_angle;
-
-        float clamped = std::max(min_angle, std::min(max_angle, current_angle));
-        C_val = current_angle - clamped;
-
-        float kp = stiffness * dt;
-        float kd = damping * dt;
-        bias = (kp * C_val) / dt;
+        float clamped = std::max(min_angle, std::min(max_angle, angle));
+        C_val = motorEnabled ? 0.0f : (angle - clamped);
+        bias = 0.0f;
     }
 };
 

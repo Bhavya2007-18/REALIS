@@ -5,7 +5,6 @@ import { Play, Square, RotateCcw, Zap, Flame, Droplets, Atom, Layers, Gauge, Shu
 
 export default function TestWorkspace() {
   const setShapes3D = useStore(s => s.setShapes3D)
-  const shapes3D = useStore(s => s.shapes3D)
   const setSimulationSettings = useStore(s => s.setSimulationSettings)
   const simulationSettings = useStore(s => s.simulationSettings)
 
@@ -30,7 +29,9 @@ export default function TestWorkspace() {
   }, [gravity, damping, setSimulationSettings])
 
   useEffect(() => {
-    setShapes3D(localBodies)
+    if (localBodies.length > 0) {
+      setShapes3D(localBodies)
+    }
   }, [localBodies, setShapes3D])
 
   useEffect(() => {

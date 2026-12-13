@@ -1,7 +1,7 @@
 import { useRef, useEffect, useCallback } from 'react';
 import { Play, Trash2, Info, AlertTriangle } from 'lucide-react';
 import useStore from '../store/useStore';
-import { newEntityId, withEntityIdentity } from '../scene/entity';
+import { sceneGraphToShapes, sceneGraphToConstraints } from '../utils/sketchToScene';
 
 
 
@@ -53,11 +53,9 @@ function drawLabel(ctx, text, x, y) {
 export default function SketchPreviewOverlay() {
   const sketchDraft    = useStore(s => s.sketchDraft);
   const setSketchDraft = useStore(s => s.setSketchDraft);
-  const setShapes3D    = useStore(s => s.setShapes3D);
-  const shapes3D       = useStore(s => s.shapes3D);
-  const addConstraint  = useStore(s => s.addConstraint);
-  const setObjects     = useStore(s => s.setObjects);
-  const objects        = useStore(s => s.objects);
+  const addShapes3D    = useStore(s => s.addShapes3D);
+  const addConstraints = useStore(s => s.addConstraints);
+  const setIs3DView    = useStore(s => s.setIs3DView);
 
   const canvasRef      = useRef(null);
   const animFrameRef   = useRef(null);
@@ -224,82 +222,18 @@ export default function SketchPreviewOverlay() {
 
   
   const handleInject = useCallback(() => {
-    if (!sketchDraft) return;
-    const { nodes = [], edges = [] } = sketchDraft.scene?.scene_graph ?? {};
+    const sg = sketchDraft?.scene?.scene_graph;
+    if (!sg) return;
 
-    let newObjects = [...objects];
-    let newShapes  = [...shapes3D];
-    const uuidMap  = {};
+    const newShapes = sceneGraphToShapes(sg);
+    const newConstraints = sceneGraphToConstraints(sg);
+    if (newShapes.length > 0) addShapes3D(newShapes);
+    if (newConstraints.length > 0) addConstraints(newConstraints);
 
-    nodes.forEach(n => {
-      // Deterministic id from the shared counter (§1.9), not Math.random: an AI
-      // sketch injected twice from the same drawing used to produce a different
-      // scene each time, which made the result impossible to assert on or
-      // reproduce from a bug report. The 2D draft and its 3D body deliberately
-      // SHARE this id — they are two representations of one node, and the edge
-      // pass below resolves constraints through it.
-      const id      = newEntityId('ai_');
-      uuidMap[n.id] = id;
-
-      const isStatic = n.type === 'static';
-      
-      const px = toCanvas(n.position[0]);
-      const py = toCanvas(n.position[1]);
-
-      if (n.shape === 'circle') {
-        const r = toCanvas(n.dimensions[0] ?? 0.5);
-        // withEntityIdentity keeps the id we just minted and fills in the
-        // invariants every body needs — `visible` and a display `name`. Pushing
-        // raw literals here produced bodies the hierarchy could not label and
-        // the visibility toggle could not act on.
-        newObjects.push(withEntityIdentity({
-          id, type: 'circle', cx: px, cy: py, r: Math.max(r, 5),
-          mass: n.mass, restitution: n.properties?.restitution ?? 0.3,
-          friction: n.properties?.friction ?? 0.4, isStatic, groupId: 'ai_sketch',
-        }, newObjects));
-        newShapes.push(withEntityIdentity({
-          id, type: 'sphere', label: `AI_${n.id}`,
-          position: { x: px / 100, y: -(py / 100), z: 0 },
-          rotation: { x: 0, y: 0, z: 0 },
-          size: { x: Math.max(r / 50, 0.2), y: Math.max(r / 50, 0.2), z: Math.max(r / 50, 0.2) },
-          mass: n.mass, isStatic,
-          friction: n.properties?.friction ?? 0.4,
-          restitution: n.properties?.restitution ?? 0.3,
-        }, newShapes));
-      } else {
-        const w = toCanvas(n.dimensions[0] ?? 1);
-        const h = toCanvas(n.dimensions[1] ?? 0.5);
-        newObjects.push(withEntityIdentity({
-          id, type: 'rect',
-          x: px - w / 2, y: py - h / 2, width: Math.max(w, 5), height: Math.max(h, 5),
-          mass: n.mass, restitution: n.properties?.restitution ?? 0.2,
-          friction: n.properties?.friction ?? 0.4, isStatic, groupId: 'ai_sketch',
-        }, newObjects));
-        newShapes.push(withEntityIdentity({
-          id, type: 'box', label: `AI_${n.id}`,
-          position: { x: px / 100, y: -(py / 100), z: 0 },
-          rotation: { x: 0, y: 0, z: 0 },
-          size: { x: Math.max(w / 100, 0.1), y: Math.max(h / 100, 0.1), z: 0.2 },
-          mass: n.mass, isStatic,
-          friction: n.properties?.friction ?? 0.4,
-          restitution: n.properties?.restitution ?? 0.2,
-        }, newShapes));
-      }
-    });
-
-    edges.forEach(e => {
-      const ta = uuidMap[e.a];
-      const tb = uuidMap[e.b];
-      if (ta && tb) {
-        addConstraint({ type: e.type, targetA: ta, targetB: tb });
-      }
-    });
-
-    setObjects(newObjects);
-    setShapes3D(newShapes);
-    useStore.getState().addAIMemory('Injected AI sketch into workspace via OpenCV pipeline.');
+    setIs3DView(true);
+    useStore.getState().addAIMemory('Injected AI sketch into 3D workspace via OpenCV pipeline.');
     setSketchDraft(null);
-  }, [sketchDraft, objects, shapes3D, setObjects, setShapes3D, addConstraint, setSketchDraft]);
+  }, [sketchDraft, addShapes3D, addConstraints, setIs3DView, setSketchDraft]);
 
   const handleDiscard = () => setSketchDraft(null);
 

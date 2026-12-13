@@ -11,7 +11,7 @@ public:
   float d; 
 
   
-  Plane(const Vec3 &n, float dist)
+  Plane(const Vec3 &n = Vec3(0.0f, 1.0f, 0.0f), float dist = 0.0f)
       : Shape(ShapeType::PLANE), normal(n.normalized()), d(dist) {
     
     

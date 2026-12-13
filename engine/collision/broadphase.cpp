@@ -1,16 +1,26 @@
 #include "broadphase.hpp"
 #include "../dynamics/rigid_body.hpp"
+#include "../geometry/box.hpp"
 #include "../geometry/plane.hpp"
 #include "../geometry/sphere.hpp"
 #include <cstddef>
 
 namespace realis {
 
-static float get_radius(const RigidBody *b) {
-  if (b && b->shape && b->shape->type == geometry::ShapeType::SPHERE) {
+static float get_bounding_radius(const RigidBody *b) {
+  if (!b || !b->shape) {
+    return 0.5f;
+  }
+  if (b->shape->type == geometry::ShapeType::SPHERE) {
     return static_cast<const geometry::Sphere *>(b->shape)->radius;
   }
-  return 0.5f; 
+  if (b->shape->type == geometry::ShapeType::BOX) {
+    const auto *box = static_cast<const geometry::Box *>(b->shape);
+    return box->half_extents.magnitude();
+  }
+  Vec3 half = (b->shape->aabb_max - b->shape->aabb_min) * 0.5f;
+  float r = half.magnitude();
+  return r > 1e-4f ? r : 0.5f;
 }
 
 std::vector<BroadPhasePair>
@@ -25,18 +35,19 @@ BroadPhase::detect(const std::vector<RigidBody *> &bodies) {
       if (a->inv_mass == 0.0f && b->inv_mass == 0.0f)
         continue;
 
-      
       if ((a->shape && a->shape->type == geometry::ShapeType::PLANE) ||
           (b->shape && b->shape->type == geometry::ShapeType::PLANE)) {
         pairs.emplace_back(a, b);
         continue;
       }
 
-      float r1 = get_radius(a);
-      float r2 = get_radius(b);
+      float r1 = get_bounding_radius(a);
+      float r2 = get_bounding_radius(b);
 
-      float distSq = (a->position - b->position).dot(a->position - b->position);
-      if (distSq <= (r1 + r2) * (r1 + r2)) {
+      Vec3 delta = a->position - b->position;
+      float distSq = delta.dot(delta);
+      float sumR = r1 + r2;
+      if (distSq <= sumR * sumR) {
         pairs.emplace_back(a, b);
       }
     }
@@ -45,4 +56,4 @@ BroadPhase::detect(const std::vector<RigidBody *> &bodies) {
   return pairs;
 }
 
-} 
+} // namespace realis

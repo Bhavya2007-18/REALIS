@@ -1,15 +1,18 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from typing import List, Optional, Dict
+from typing import List, Optional, Dict, Any
 import os
+import re
 import sys
 
 try:
     from tools.sketch_ai.api import router as sketch_router
+    from tools.cpp_bridge import is_cpp_available, cpp_library_path, simulate_cpp
 except ImportError:
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from tools.sketch_ai.api import router as sketch_router
+    from tools.cpp_bridge import is_cpp_available, cpp_library_path, simulate_cpp
 
 # Ensure REALIS root is in scope for core.ai_import
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -18,11 +21,13 @@ from core.ai_import.pipeline import AISketchPipeline
 
 ai_pipeline = AISketchPipeline()
 
-app = FastAPI(title="REALIS Physics API", description="Python physics engine (C++ build temporarily disabled)")
+app = FastAPI(
+    title="REALIS Physics & Orchestration API",
+    description="Hybrid solver orchestration API (C++17 realis_core via ctypes C ABI with Python reference fallback)",
+)
 
-# In-memory storage of the last simulation result, used by /api/context for the AI.
-last_sim_result = None
-
+# In-memory storage of the last simulation result, used by /api/context and /api/chat.
+last_sim_result: Optional[Dict[str, Any]] = None
 
 app.add_middleware(
     CORSMiddleware,
@@ -35,42 +40,45 @@ app.add_middleware(
 app.include_router(sketch_router)
 
 
-
-
 class Vector3(BaseModel):
-    x: float
-    y: float
-    z: float
+    x: float = 0.0
+    y: float = 0.0
+    z: float = 0.0
+
 
 class Vector2(BaseModel):
-    x: float
-    y: float
+    x: float = 0.0
+    y: float = 0.0
+
 
 class CadGeometry(BaseModel):
-    id: str
-    type: str 
-    position: Vector3
-    rotation: Vector3
-    dimensions: Vector3 
+    id: str = ""
+    type: str = "box"
+    position: Vector3 = Vector3()
+    rotation: Vector3 = Vector3()
+    dimensions: Vector3 = Vector3(x=1.0, y=1.0, z=1.0)
     path: Optional[List[Vector2]] = None
     depth: float = 0.0
 
+
 class PhysicsProperties(BaseModel):
     mass: float = 1.0
-    restitution: float = 0.5 
+    restitution: float = 0.5
     friction: float = 0.3
     is_static: bool = False
-    initial_velocity: Vector3 = Vector3(x=0, y=0, z=0)
-    initial_angular_velocity: Vector3 = Vector3(x=0, y=0, z=0)
+    initial_velocity: Vector3 = Vector3()
+    initial_angular_velocity: Vector3 = Vector3()
+
 
 class SceneObject(BaseModel):
     id: str
     geometry: CadGeometry
-    physics: PhysicsProperties
+    physics: PhysicsProperties = PhysicsProperties()
+
 
 class PhysicsConstraint(BaseModel):
-    id: str
-    type: str 
+    id: str = ""
+    type: str = "distance"
     target_a: str
     target_b: Optional[str] = None
     distance: Optional[float] = 0.0
@@ -78,208 +86,270 @@ class PhysicsConstraint(BaseModel):
     pivot_b: Optional[Vector3] = None
     axis: Optional[Vector3] = None
     angle_limit: Optional[float] = None
-    
+    min_limit: Optional[float] = None
+    max_limit: Optional[float] = None
     motor_enabled: bool = False
     target_velocity: float = 0.0
-    max_force: float = 0.0
+    max_force: float = 1000.0
+
 
 class SimulationRequest(BaseModel):
     objects: List[SceneObject]
     constraints: List[PhysicsConstraint] = []
     time_step: float = 0.01
     duration: float = 2.0
-    gravity: Vector3 = Vector3(x=0, y=-9.81, z=0)
+    gravity: Vector3 = Vector3(x=0.0, y=-9.81, z=0.0)
     point_gravity: Optional[dict] = None
-    sub_steps: int = 1
+    sub_steps: int = 4
+    air_resistance: float = 0.0
+    backend: str = "auto"  # "auto" | "cpp" | "python"
+
 
 class ObjectState(BaseModel):
     id: str
     position: Vector3
-    rotation: Vector3 
+    rotation: Vector3
     linear_velocity: Vector3
     angular_velocity: Vector3
+    force: Optional[Vector3] = None
+
 
 class ContactPoint(BaseModel):
     id_a: str
     id_b: str
     point: Dict[str, float]
 
+
 class SimulationFrame(BaseModel):
     time: float
     states: List[ObjectState]
     contacts: List[ContactPoint] = []
+    energy: Optional[Dict[str, float]] = None
+
 
 class SimulationResponse(BaseModel):
     frames: List[SimulationFrame]
     energy_drift: float
+    engine_used: str = "python_reference_v0.2"
+    energy: Optional[Dict[str, float]] = None
+    warnings: List[str] = []
+
 
 class ChatMessage(BaseModel):
-    role: str 
+    role: str
     content: str
-    
+
+
 class ChatRequest(BaseModel):
     messages: List[ChatMessage]
     scene: Optional[str] = None
+
 
 class ChatResponse(BaseModel):
     reply: str
     tool_calls: Optional[List[dict]] = None
 
 
-
-
 @app.get("/")
 def read_root():
     return {"status": "REALIS API Online"}
 
+
 @app.post("/api/ai_import", response_model=AIImportResponse)
 def run_ai_import(req: AIImportRequest):
-    """
-    Executes the 11-phase AI Sketch-to-Simulation compiler pipeline.
-    """
+    """Executes the Sketch-to-Simulation pipeline (supports user hypothesis confirmation)."""
     try:
-        res = ai_pipeline.process(req)
-        return res
+        return ai_pipeline.process(req, force_hypothesis=req.force_hypothesis)
     except Exception as e:
-        import traceback
-        traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(e))
+
 
 @app.get("/health")
 def health_check():
+    cpp_ok = is_cpp_available()
     return {
         "status": "ok",
-        "engine": "Python physics engine (v0.2)",
-        "cpp_engine_available": False,
+        "engine": "cpp_realis_core" if cpp_ok else "python_reference_v0.2",
+        "cpp_engine_available": cpp_ok,
+        "cpp_library_path": cpp_library_path(),
+        "available_backends": ["cpp", "python"] if cpp_ok else ["python"],
         "physics_enabled": True,
-        "sketch_pipeline": "local-opencv"
+        "sketch_pipeline": "local-opencv",
     }
+
+
+def _to_dict_objects(req: SimulationRequest) -> List[Dict[str, Any]]:
+    out = []
+    for obj in req.objects:
+        out.append({
+            "id": obj.id,
+            "geometry": {
+                "id": obj.geometry.id or obj.id,
+                "type": obj.geometry.type,
+                "position": obj.geometry.position.model_dump(),
+                "rotation": obj.geometry.rotation.model_dump(),
+                "dimensions": obj.geometry.dimensions.model_dump(),
+            },
+            "physics": {
+                "mass": obj.physics.mass,
+                "restitution": obj.physics.restitution,
+                "friction": obj.physics.friction,
+                "is_static": obj.physics.is_static,
+                "initial_velocity": obj.physics.initial_velocity.model_dump(),
+                "initial_angular_velocity": obj.physics.initial_angular_velocity.model_dump(),
+            },
+        })
+    return out
+
+
+def _to_dict_constraints(req: SimulationRequest) -> List[Dict[str, Any]]:
+    out = []
+    for idx, con in enumerate(req.constraints):
+        out.append({
+            "id": con.id or f"con_{idx}",
+            "type": con.type,
+            "target_a": con.target_a,
+            "target_b": con.target_b,
+            "distance": con.distance,
+            "pivot_a": con.pivot_a.model_dump() if con.pivot_a else None,
+            "pivot_b": con.pivot_b.model_dump() if con.pivot_b else None,
+            "axis": con.axis.model_dump() if con.axis else None,
+            "angle_limit": con.angle_limit,
+            "min_limit": con.min_limit,
+            "max_limit": con.max_limit,
+            "motor_enabled": con.motor_enabled,
+            "target_velocity": con.target_velocity,
+            "max_force": con.max_force,
+        })
+    return out
 
 
 @app.post("/simulate", response_model=SimulationResponse)
 def run_simulation(req: SimulationRequest):
     from tools.physics import simulate as py_simulate
 
-    print(f">>> Simulation request: {len(req.objects)} objects, {req.duration}s, gravity={req.gravity}")
-    print("[REALIS] Using Python physics engine (v0.2)")
+    objs = _to_dict_objects(req)
+    cons = _to_dict_constraints(req)
+    gravity = (req.gravity.x, req.gravity.y, req.gravity.z)
+    backend_pref = (req.backend or "auto").lower()
+    use_cpp = (
+        backend_pref in ("auto", "cpp")
+        and is_cpp_available()
+        and req.point_gravity is None
+    )
 
-    def to_dict_objects(req):
-        out = []
-        for obj in req.objects:
-            out.append({
-                "id": obj.id,
-                "geometry": {
-                    "type": obj.geometry.type,
-                    "position": {
-                        "x": obj.geometry.position.x,
-                        "y": obj.geometry.position.y,
-                        "z": obj.geometry.position.z,
-                    },
-                    "dimensions": {
-                        "x": obj.geometry.dimensions.x,
-                        "y": obj.geometry.dimensions.y,
-                        "z": obj.geometry.dimensions.z,
-                    },
-                },
-                "physics": {
-                    "mass": obj.physics.mass,
-                    "restitution": obj.physics.restitution,
-                    "friction": obj.physics.friction,
-                    "is_static": obj.physics.is_static,
-                    "initial_velocity": {
-                        "x": obj.physics.initial_velocity.x,
-                        "y": obj.physics.initial_velocity.y,
-                        "z": obj.physics.initial_velocity.z,
-                    },
-                    "initial_angular_velocity": {
-                        "x": obj.physics.initial_angular_velocity.x,
-                        "y": obj.physics.initial_angular_velocity.y,
-                        "z": obj.physics.initial_angular_velocity.z,
-                    },
-                },
-            })
-        return out
-
-    def to_dict_constraints(req):
-        out = []
-        for con in req.constraints:
-            out.append({
-                "id": con.id,
-                "type": con.type,
-                "target_a": con.target_a,
-                "target_b": con.target_b,
-                "distance": con.distance,
-                "pivot_a": con.pivot_a.model_dump() if con.pivot_a else None,
-                "pivot_b": con.pivot_b.model_dump() if con.pivot_b else None,
-                "axis": con.axis.model_dump() if con.axis else None,
-            })
-        return out
+    if backend_pref == "cpp" and not is_cpp_available():
+        raise HTTPException(
+            status_code=503,
+            detail="C++ backend requested but realis_sim shared library is not built.",
+        )
 
     try:
-        result = py_simulate(
-            to_dict_objects(req),
-            to_dict_constraints(req),
-            time_step=req.time_step,
-            duration=req.duration,
-            gravity=(req.gravity.x, req.gravity.y, req.gravity.z),
-            point_gravity=req.point_gravity,
-            sub_steps=req.sub_steps,
-        )
+        if use_cpp:
+            result = simulate_cpp(
+                objs,
+                cons,
+                time_step=req.time_step,
+                duration=req.duration,
+                gravity=gravity,
+                sub_steps=req.sub_steps,
+            )
+        else:
+            result = py_simulate(
+                objs,
+                cons,
+                time_step=req.time_step,
+                duration=req.duration,
+                gravity=gravity,
+                point_gravity=req.point_gravity,
+                sub_steps=req.sub_steps,
+                air_resistance=req.air_resistance,
+            )
+
         frames = []
         for f in result["frames"]:
             states = []
             for st in f["states"]:
+                force_dict = st.get("force")
                 states.append(ObjectState(
                     id=st["id"],
-                    position=Vector3(x=st["position"]["x"], y=st["position"]["y"], z=st["position"]["z"]),
-                    rotation=Vector3(x=st["rotation"]["x"], y=st["rotation"]["y"], z=st["rotation"]["z"]),
-                    linear_velocity=Vector3(x=st["linear_velocity"]["x"], y=st["linear_velocity"]["y"], z=st["linear_velocity"]["z"]),
-                    angular_velocity=Vector3(x=st["angular_velocity"]["x"], y=st["angular_velocity"]["y"], z=st["angular_velocity"]["z"]),
+                    position=Vector3(**st["position"]),
+                    rotation=Vector3(**st["rotation"]),
+                    linear_velocity=Vector3(**st["linear_velocity"]),
+                    angular_velocity=Vector3(**st["angular_velocity"]),
+                    force=Vector3(**force_dict) if force_dict else None,
                 ))
             contacts = [
                 ContactPoint(id_a=c["id_a"], id_b=c["id_b"], point=c["point"])
-                for c in f["contacts"]
+                for c in f.get("contacts", [])
             ]
-            frames.append(SimulationFrame(time=f["time"], states=states, contacts=contacts))
+            frames.append(SimulationFrame(
+                time=f["time"],
+                states=states,
+                contacts=contacts,
+                energy=f.get("energy"),
+            ))
+
+        engine_used = result.get("engine_used", "python_reference_v0.2")
+        warnings = list(result.get("warnings") or [])
+        if use_cpp and req.air_resistance > 0.0:
+            warnings.append("C++ realis_core does not model linear air_resistance yet; pass backend='python' when drag is required.")
+        if backend_pref == "auto" and not use_cpp:
+            warnings.append("Using Python reference solver (native C++ realis_sim library not built or point_gravity active).")
 
         global last_sim_result
         last_sim_result = {
+            "engine_used": engine_used,
+            "time_step": req.time_step,
+            "sub_steps": req.sub_steps,
             "duration": req.duration,
             "n_frames": len(frames),
-            "objects": [{ "id": o.id } for o in req.objects],
-            "constraints": [{ "id": c.id, "type": c.type, "target_a": c.target_a, "target_b": c.target_b } for c in req.constraints],
-            "gravity": {"x": req.gravity.x, "y": req.gravity.y, "z": req.gravity.z},
+            "objects": [{"id": o.id} for o in req.objects],
+            "constraints": [
+                {"id": c.id, "type": c.type, "target_a": c.target_a, "target_b": c.target_b, "motor_enabled": c.motor_enabled}
+                for c in req.constraints
+            ],
+            "gravity": req.gravity.model_dump(),
             "energy": result.get("energy", {}),
             "energy_drift": float(result.get("energy_drift", 0.0)),
             "contacts_count": result.get("contacts_count", 0),
-            "final_states": frames[-1].states if frames else [],
+            "warnings": warnings,
+            "final_states": [s.model_dump() for s in frames[-1].states] if frames else [],
         }
 
-        return SimulationResponse(frames=frames, energy_drift=result.get("energy_drift", 0.0))
+        return SimulationResponse(
+            frames=frames,
+            energy_drift=float(result.get("energy_drift", 0.0)),
+            engine_used=engine_used,
+            energy=result.get("energy"),
+            warnings=warnings,
+        )
+    except HTTPException:
+        raise
     except Exception as e:
-        print(f">>> Physics engine error: {str(e)}")
         raise HTTPException(status_code=500, detail=f"Physics simulation failed: {str(e)}")
 
 
 @app.get("/api/context")
 def get_simulation_context():
-    """Context Engineering endpoint: Provides pruned, authoritative simulation state for AI reasoning."""
+    """Context Engineering endpoint: authoritative simulation state & provenance for AI reasoning."""
     if not last_sim_result:
         return {
             "status": "idle",
             "has_simulation": False,
-            "message": "No active or recent simulation session."
+            "cpp_engine_available": is_cpp_available(),
+            "message": "No active or recent simulation session.",
         }
     return {
         "status": "completed",
         "has_simulation": True,
-        "summary": last_sim_result
+        "cpp_engine_available": is_cpp_available(),
+        "summary": last_sim_result,
     }
 
 
 @app.post("/api/chat", response_model=ChatResponse)
 def handle_chat(req: ChatRequest):
-    
     if not req.messages:
         raise HTTPException(status_code=400, detail="Empty messages")
 
@@ -287,95 +357,92 @@ def handle_chat(req: ChatRequest):
     tool_calls = []
     reply = ""
 
-    
+    # Context-grounded analysis queries (backed by real /api/context telemetry)
+    if any(k in last_msg for k in ["analyze", "energy", "drift", "status", "summary", "report", "efficiency", "validate", "result"]):
+        if not last_sim_result:
+            scene_note = f"\n\nCurrent scene context:\n{req.scene}" if req.scene else ""
+            reply = (
+                "No simulation has run yet, so no energy or drift metrics exist. "
+                "Run a simulation first to inspect real energy conservation, contacts, and solver provenance."
+                + scene_note
+            )
+        else:
+            e = last_sim_result.get("energy", {})
+            drift = last_sim_result.get("energy_drift", 0.0)
+            engine = last_sim_result.get("engine_used", "unknown")
+            contacts = last_sim_result.get("contacts_count", 0)
+            warns = last_sim_result.get("warnings") or []
+            verdict = "within <1% conservation bound" if drift < 1.0 else "exceeds 1% bound — reduce dt or increase sub-steps"
+            reply = (
+                f"Simulation Summary ({engine}, dt={last_sim_result.get('time_step')}s, "
+                f"{last_sim_result.get('n_frames')} frames):\n"
+                f"- Kinetic: {e.get('kinetic', 0):.3f} J | Potential: {e.get('potential', 0):.3f} J | Total: {e.get('total', 0):.3f} J\n"
+                f"- Energy drift: {drift:.3f}% ({verdict})\n"
+                f"- Contacts recorded: {contacts}"
+            )
+            if warns:
+                reply += "\n- Warnings: " + "; ".join(warns)
+        return ChatResponse(reply=reply, tool_calls=None)
+
     if any(k in last_msg for k in ["make it static", "make static", "make it a floor", "ground", "fix it in place", "don't move", "make it solid"]):
-        reply = "Done! I've marked the selected object as static - it will act as an immovable surface (floor, wall, etc.) during simulation."
+        reply = "Marked the selected object as static (immovable)."
         tool_calls.append({"tool": "set_physics", "args": {"field": "isStatic", "value": True}})
-
-    
     elif any(k in last_msg for k in ["make it dynamic", "make dynamic", "unfix", "let it move"]):
-        reply = "The selected object is now dynamic - it will respond to gravity and collisions."
+        reply = "Marked the selected object as dynamic."
         tool_calls.append({"tool": "set_physics", "args": {"field": "isStatic", "value": False}})
-
-    
     elif "mass" in last_msg and any(c.isdigit() for c in last_msg):
-        import re
-        nums = re.findall(r'\d+\.?\d*', last_msg)
-        if nums:
-            mass_val = float(nums[0])
-            reply = f"I've set the mass of the selected object to **{mass_val} kg**."
-            tool_calls.append({"tool": "set_physics", "args": {"field": "mass", "value": mass_val}})
-        else:
-            reply = "Could you specify the mass value? For example: 'set mass to 5'."
-
-    
+        nums = re.findall(r"\d+\.?\d*", last_msg)
+        mass_val = float(nums[0])
+        reply = f"Set mass of the selected object to **{mass_val} kg**."
+        tool_calls.append({"tool": "set_physics", "args": {"field": "mass", "value": mass_val}})
     elif "friction" in last_msg and any(c.isdigit() for c in last_msg):
-        import re
-        nums = re.findall(r'\d+\.?\d*', last_msg)
-        if nums:
-            val = min(1.0, float(nums[0]))
-            reply = f"Friction set to **{val}** on the selected object (range 0-1)."
-            tool_calls.append({"tool": "set_physics", "args": {"field": "friction", "value": val}})
-        else:
-            reply = "Please specify a friction value between 0 and 1."
-
-    
+        nums = re.findall(r"\d+\.?\d*", last_msg)
+        val = min(1.0, float(nums[0]))
+        reply = f"Set friction to **{val}** on the selected object (range 0–1)."
+        tool_calls.append({"tool": "set_physics", "args": {"field": "friction", "value": val}})
     elif any(k in last_msg for k in ["restitution", "bounciness", "bounce", "elastic"]) and any(c.isdigit() for c in last_msg):
-        import re
-        nums = re.findall(r'\d+\.?\d*', last_msg)
-        if nums:
-            val = min(1.0, float(nums[0]))
-            reply = f"Bounciness (restitution) set to **{val}** on the selected object."
-            tool_calls.append({"tool": "set_physics", "args": {"field": "restitution", "value": val}})
-        else:
-            reply = "Specify a bounciness value between 0 (no bounce) and 1 (fully elastic)."
-
-    
+        nums = re.findall(r"\d+\.?\d*", last_msg)
+        val = min(1.0, float(nums[0]))
+        reply = f"Set restitution to **{val}** on the selected object (range 0–1)."
+        tool_calls.append({"tool": "set_physics", "args": {"field": "restitution", "value": val}})
     elif any(k in last_msg for k in ["pin it", "anchor", "pin to world", "pin to ground", "fixed joint", "fix to world"]):
-        reply = "I've added a **Fixed Anchor** constraint - the selected object is pinned to the world. It'll stay in place but can still be affected by joints with other objects."
+        reply = "Added a **Fixed Anchor** constraint on the selected object."
         tool_calls.append({"tool": "add_joint", "args": {"type": "fixed"}})
-
-    
+    elif any(k in last_msg for k in ["hinge", "revolute"]):
+        reply = "Added a **Hinge (Revolute)** joint on the selected object."
+        tool_calls.append({"tool": "add_joint", "args": {"type": "hinge"}})
+    elif any(k in last_msg for k in ["slider", "prismatic"]):
+        reply = "Added a **Slider (Prismatic)** joint on the selected object."
+        tool_calls.append({"tool": "add_joint", "args": {"type": "slider"}})
     elif any(k in last_msg for k in ["link", "distance joint", "rod", "connect objects", "joint between"]):
-        reply = "I'll create a **Distance Joint** between the two selected objects. Select your objects and define the target distance in the Properties panel's Joints section."
+        reply = "Added a **Distance Joint** between the selected objects."
         tool_calls.append({"tool": "add_joint", "args": {"type": "distance"}})
-
-    
     elif any(k in last_msg for k in ["cube", "box", "rectangle", "rect"]):
-        import re
-        nums = re.findall(r'\d+\.?\d*', last_msg)
-        w = float(nums[0]) if len(nums) > 0 else 100
+        nums = re.findall(r"\d+\.?\d*", last_msg)
+        w = float(nums[0]) if len(nums) > 0 else 100.0
         h = float(nums[1]) if len(nums) > 1 else w
-        reply = f"I've created a **{int(w)}x{int(h)} rectangle** for you. Select it and set physics properties in the panel."
+        reply = f"Created a **{int(w)}x{int(h)} rectangle**."
         tool_calls.append({"tool": "create_object", "args": {"type": "rect", "x": 300, "y": 200, "width": w, "height": h}})
-
-    
     elif any(k in last_msg for k in ["circle", "sphere", "disc", "ball", "cylinder"]):
-        import re
-        nums = re.findall(r'\d+\.?\d*', last_msg)
-        r = float(nums[0]) if nums else 50
-        reply = f"I've drafted a **circle with radius {int(r)}** for extrusion into a cylinder."
+        nums = re.findall(r"\d+\.?\d*", last_msg)
+        r = float(nums[0]) if nums else 50.0
+        reply = f"Created a **circle with radius {int(r)}**."
         tool_calls.append({"tool": "create_object", "args": {"type": "circle", "cx": 400, "cy": 300, "r": r}})
-
-    
     elif any(k in last_msg for k in ["simulate", "run simulation", "play", "start simulation"]):
-        reply = "Click the **Play button** at the bottom of the viewport to run the physics simulation. All your objects and joints are already configured!"
+        reply = "Starting simulation."
         tool_calls.append({"tool": "run_simulation", "args": {"action": "start"}})
-
-    
     else:
         reply = (
-            "I can help you configure your scene. Try commands like:\n"
-            "- **'make it static'** - fix an object in place\n"
-            "- **'set mass to 5'** - set object mass in kg\n"
-            "- **'set friction to 0.8'** - configure surface friction\n"
-            "- **'set bounciness to 0.3'** - adjust restitution\n"
-            "- **'pin it to world'** - add a fixed anchor joint\n"
-            "- **'draw a 100x50 box'** - create a rectangle\n"
-            "- **'draw a circle of radius 40'** - create a circle"
+            "Supported commands:\n"
+            "- **'analyze simulation'** — inspect real energy, drift, contacts, and solver provenance\n"
+            "- **'make it static'** / **'make it dynamic'** — toggle body mobility\n"
+            "- **'set mass to 5'** / **'set friction to 0.3'** / **'set restitution to 0.5'**\n"
+            "- **'pin it to world'** / **'add hinge joint'** / **'add slider joint'** / **'distance joint'**\n"
+            "- **'draw a 100x50 box'** / **'draw a circle of radius 40'**"
         )
 
     return ChatResponse(reply=reply, tool_calls=tool_calls if tool_calls else None)
+
 
 if __name__ == "__main__":
     import uvicorn

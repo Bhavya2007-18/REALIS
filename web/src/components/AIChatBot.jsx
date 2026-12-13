@@ -8,11 +8,7 @@ const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000'
 
 export default function AIChatBot({ toggleAIPanel }) {
     const isAIPanelOpen = useStore((s) => s.isAIPanelOpen)
-    const addCADObject = useStore((s) => s.addCADObject)
     const objects = useStore((s) => s.objects)
-    const setObjects = useStore((s) => s.setObjects)
-    const activeFileId = useStore((s) => s.activeFileId)
-    const setConstraints = useStore((s) => s.setConstraints)
     const simulationType = useStore((s) => s.simulationType)
     const aiMemory = useStore((s) => s.aiMemory || [])
     const simulationState = useStore((s) => s.simulationState || {})
@@ -44,7 +40,7 @@ export default function AIChatBot({ toggleAIPanel }) {
         setInputValue('')
         setIsTyping(true)
 
-        const backendFetch = async (userInput) => {
+        const backendFetch = async () => {
             const req = await fetch(`${API_BASE}/api/chat`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -90,8 +86,8 @@ export default function AIChatBot({ toggleAIPanel }) {
 
     const quickPrompts = [
         { icon: <Zap size={10} />, label: 'Run Simulation', cmd: 'Run simulation', color: 'text-primary' },
-        { icon: <Layers size={10} />, label: 'Thermal Prep', cmd: 'Load Thermal Stress Test', color: 'text-rose-400' },
-        { icon: <Anchor size={10} />, label: 'Optimize Design', cmd: 'How do I increase efficiency?', color: 'text-teal-400' },
+        { icon: <Layers size={10} />, label: 'Analyze Sim', cmd: 'Analyze simulation', color: 'text-emerald-400' },
+        { icon: <Anchor size={10} />, label: 'Hinge Joint', cmd: 'Add hinge joint', color: 'text-teal-400' },
         { icon: <Weight size={10} />, label: 'Apply Steel', cmd: 'Make it steel', color: 'text-slate-400' },
         { icon: <Weight size={10} />, label: 'Mass = 5', cmd: 'Set mass to 5', color: 'text-amber-400' },
         { icon: <Anchor size={10} />, label: 'Pin to World', cmd: 'Pin it to world', color: 'text-violet-400' },
@@ -141,9 +137,11 @@ export default function AIChatBot({ toggleAIPanel }) {
             {}
             <div className="px-4 py-2 border-b border-slate-800 bg-slate-900/40 text-[10px] space-y-2">
                 <div className="flex items-center justify-between">
-                    <span className="text-slate-500 font-bold uppercase tracking-wider text-[9px]">AI Insights</span>
+                    <span className="text-slate-500 font-bold uppercase tracking-wider text-[9px]">Solver Telemetry</span>
                     <span className="text-secondary font-mono">
-                        {simulationType === 'thermal' ? 'Heat Risk: ' + (simulationState?.maxTemp > 500 ? 'High' : 'Normal') : 'Efficiency: 92%'}
+                        {simulationState?.engineUsed
+                            ? `${simulationState.engineUsed} · ${Number.isFinite(simulationState.energyDrift) ? `drift ${simulationState.energyDrift.toFixed(2)}%` : 'unverified'}`
+                            : 'Idle (no run)'}
                     </span>
                 </div>
                 {aiMemory.length > 0 && (

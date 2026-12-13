@@ -14,6 +14,18 @@ Mat3 Mat3::identity() {
     return res;
 }
 
+Mat3 Mat3::zero() {
+    return Mat3();
+}
+
+Mat3 Mat3::diagonal(float x, float y, float z) {
+    Mat3 res;
+    res.data[0] = x;
+    res.data[4] = y;
+    res.data[8] = z;
+    return res;
+}
+
 Mat3 Mat3::operator*(const Mat3& other) const {
     Mat3 res;
     for (int i = 0; i < 3; ++i) {
@@ -67,7 +79,11 @@ float Mat3::determinant() const {
 }
 
 Mat3 Mat3::inverse() const {
-    float invDet = 1.0f / determinant();
+    float det = determinant();
+    if (std::abs(det) < 1e-12f) {
+        return Mat3::zero();
+    }
+    float invDet = 1.0f / det;
     
     
     Mat3 res;

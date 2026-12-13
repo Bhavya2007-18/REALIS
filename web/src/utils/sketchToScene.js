@@ -30,23 +30,39 @@ export function sceneGraphToShapes(sceneGraph) {
                     node.mass === 0 || 
                     (node.type || '').toLowerCase().includes('support');
 
+    const dx = dim[0] ?? 1;
+    const dy = dim[1] ?? 1;
+    const dz = dim[2] ?? 1;
+    const params = type === 'sphere'
+      ? { radius: Math.max(0.1, dx * 0.5) }
+      : type === 'cylinder'
+        ? { radiusTop: Math.max(0.1, dx * 0.5), radiusBottom: Math.max(0.1, dx * 0.5), height: Math.max(0.1, dy) }
+        : type === 'plane'
+          ? { width: Math.max(0.1, dx), depth: Math.max(0.1, dz) }
+          : { width: Math.max(0.1, dx), height: Math.max(0.1, dy), depth: Math.max(0.1, dz) };
+    const massVal = isStatic ? 0 : (node.mass || 1.0);
+    const restVal = node.properties?.restitution ?? 0.5;
+    const fricVal = node.properties?.friction ?? 0.3;
+
     return {
-      // Deterministic fallback id (§1.9). Math.random here meant the same sketch
-      // produced a different scene on every conversion, so nothing about the
-      // result could be asserted or reproduced.
       id: node.id || newEntityId('sketch_'),
       name: `${node.type || 'Object'} (${node.id})`,
       type: type,
       position: [pos[0] ?? 0, pos[1] ?? 2, pos[2] ?? 0],
       rotation: [0, 0, 0],
       scale: [1, 1, 1],
-      dimensions: [dim[0] ?? 1, dim[1] ?? 1, dim[2] ?? 1],
+      params,
+      dimensions: [dx, dy, dz],
       color: isStatic ? '#64748b' : '#3b82f6',
       wireframe: false,
+      mass: massVal,
+      restitution: restVal,
+      friction: fricVal,
+      isStatic,
       physics: {
-        mass: isStatic ? 0 : (node.mass || 1.0),
-        restitution: node.properties?.restitution ?? 0.5,
-        friction: node.properties?.friction ?? 0.3,
+        mass: massVal,
+        restitution: restVal,
+        friction: fricVal,
         isStatic: isStatic,
         initialVelocity: [0, 0, 0],
         initialAngularVelocity: [0, 0, 0]

@@ -40,10 +40,10 @@ void World::step() {
     integrator->step(*this, dt);
   }
 
-  
-  std::vector<Contact> contacts;
+  if (!constraints.empty()) {
+    constraint_solver.solve(constraints, dt);
+  }
 
-  
   std::vector<BroadPhasePair> potential_pairs = BroadPhase::detect(bodies);
 
   
@@ -219,9 +219,8 @@ std::vector<float> World::compute_derivatives(const std::vector<float> &state,
 
   
   
-  if (!constraints.empty()) {
-    constraint_solver.solve(constraints, timestep.get_dt());
-  }
+  // Constraints are solved as velocity-level impulses in World::step() after
+  // integration, not inside pure derivative evaluation where state is restored.
 
   
   

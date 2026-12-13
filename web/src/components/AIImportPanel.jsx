@@ -57,7 +57,8 @@ export default function AIImportPanel() {
                 body: JSON.stringify({
                     session_id: Date.now().toString(),
                     image: base64Image,
-                    user_prompt: userPrompt + (forcedHypothesis ? ` [Force: ${forcedHypothesis}]` : '')
+                    user_prompt: userPrompt,
+                    force_hypothesis: forcedHypothesis || null
                 })
             });
 
@@ -76,23 +77,24 @@ export default function AIImportPanel() {
             }
 
             if (data.status === 'success' && data.payload) {
-                // Compile Engine Payload into State
+                // Compile Engine Payload into canonical shapes3D state
                 data.payload.bodies.forEach(b => {
+                    const isBox = b.geometry.type === 'box';
+                    const dx = b.geometry.dimensions.x || 1;
+                    const dy = b.geometry.dimensions.y || 1;
+                    const dz = b.geometry.dimensions.z || 1;
                     addShape3D({
                         id: b.id,
-                        type: b.geometry.type === "box" ? "cube" : "sphere",
-                        x: b.geometry.position.x,
-                        y: b.geometry.position.y,
-                        z: b.geometry.position.z,
-                        width: b.geometry.dimensions.x,
-                        height: b.geometry.dimensions.y,
-                        depth: b.geometry.dimensions.z,
-                        r: b.geometry.dimensions.x, // Mapping x to radius for spheres
+                        type: isBox ? 'cube' : 'sphere',
+                        position: [b.geometry.position.x, b.geometry.position.y, b.geometry.position.z],
+                        rotation: [0, 0, 0],
+                        scale: [1, 1, 1],
+                        params: isBox ? { width: dx, height: dy, depth: dz } : { radius: Math.max(0.1, dx * 0.5) },
                         mass: b.physics.mass,
                         isStatic: b.physics.is_static,
                         restitution: b.physics.restitution,
                         friction: b.physics.friction,
-                        color: b.physics.is_static ? '#4B5563' : '#3B82F6' // Gray if static, Blue if dynamic
+                        color: b.physics.is_static ? '#4B5563' : '#3B82F6'
                     });
                 });
 

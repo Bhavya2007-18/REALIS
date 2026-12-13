@@ -105,11 +105,13 @@ export async function runAgent(userInput, { backendFetch } = {}) {
 
     let toolCalls = parseIntent(userInput);
 
-    // Remote fallback: ask backend for tool_calls
+    // Remote fallback: ask backend for tool_calls or context-grounded reply
+    let backendReply = null;
     if (!toolCalls && backendFetch) {
         try {
             const res = await backendFetch(userInput);
             toolCalls = res?.tool_calls || null;
+            backendReply = res?.reply || null;
         } catch (err) {
             results.push({ ok: false, summary: `Backend unavailable: ${err.message}` });
         }
@@ -117,10 +119,13 @@ export async function runAgent(userInput, { backendFetch } = {}) {
 
     if (!toolCalls || toolCalls.length === 0) {
         bus.emit(EVENTS.AI_AGENT_DONE, { results, input: userInput });
+        if (backendReply) {
+            return { results, needHelp: false, reply: backendReply };
+        }
         return {
             results,
             needHelp: true,
-            reply: "I didn't catch a concrete action there. Try: 'set mass to 5', 'make it static', 'pin it to world', 'draw a 100x100 box', or 'run simulation'."
+            reply: "I didn't catch a concrete action there. Try: 'analyze simulation', 'set mass to 5', 'make it static', 'pin it to world', 'draw a 100x100 box', or 'run simulation'."
         };
     }
 

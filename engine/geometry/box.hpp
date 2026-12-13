@@ -11,7 +11,7 @@ class Box : public Shape {
 public:
     Vec3 half_extents; 
 
-    Box(const Vec3& half_dims) : Shape(ShapeType::BOX), half_extents(half_dims) {
+    Box(const Vec3& half_dims = Vec3(0.5f, 0.5f, 0.5f)) : Shape(ShapeType::BOX), half_extents(half_dims) {
         aabb_min = half_extents * -1.0f;
         aabb_max = half_extents;
     }

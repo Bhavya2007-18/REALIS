@@ -19,6 +19,10 @@ function patchObjectOrShape(list, id, patch) {
 
 const executors = {
     set_physics({ objectId, field, value }) {
+        if (field === 'material') {
+            useStore.getState().applyMaterial(objectId, value);
+            return { ok: true, summary: `Applied material "${value}" (with derived mass & properties) to "${objectId}".` };
+        }
         useStore.setState(state => ({
             objects: patchObjectOrShape(state.objects, objectId, { [field]: value }),
             shapes3D: patchObjectOrShape(state.shapes3D, objectId, { [field]: value })

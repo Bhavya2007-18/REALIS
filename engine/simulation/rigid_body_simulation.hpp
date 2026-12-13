@@ -7,6 +7,13 @@
 #include "../collision/broadphase.hpp"
 #include "../collision/narrowphase.hpp"
 #include "../constraints/constraint_solver.hpp"
+#include "../constraints/distance_constraint.hpp"
+#include "../constraints/fixed_constraint.hpp"
+#include "../constraints/hinge_constraint.hpp"
+#include "../constraints/slider_constraint.hpp"
+#include "../constraints/spring_constraint.hpp"
+#include "../constraints/point_constraint.hpp"
+#include "../constraints/angular_constraint.hpp"
 #include "../dynamics/rigid_body.hpp"
 #include "../dynamics/force_field.hpp"
 #include "../dynamics/uniform_gravity.hpp"
@@ -58,18 +65,9 @@ struct ContactInfo {
     std::string body_b;
     Vec3 point;
     Vec3 normal;
-    float penetration;
-    float restitution;
-    float friction;
-};
-
-struct FrameOutput {
-    float time = 0;
-    std::vector<BodyState> bodies;
-    std::vector<ContactInfo> contacts;
-    float energy = 0;
-    float kinetic_energy = 0;
-    float potential_energy = 0;
+    float penetration = 0.0f;
+    float restitution = 0.5f;
+    float friction = 0.3f;
 };
 
 struct BodyState {
@@ -82,6 +80,15 @@ struct BodyState {
     Vec3 torque;
     bool sleeping = false;
     bool on_ground = false;
+};
+
+struct FrameOutput {
+    float time = 0.0f;
+    std::vector<BodyState> bodies;
+    std::vector<ContactInfo> contacts;
+    float energy = 0.0f;
+    float kinetic_energy = 0.0f;
+    float potential_energy = 0.0f;
 };
 
 class RigidBodySimulation : public ISimulation {
@@ -131,24 +138,27 @@ public:
 
 private:
     void setup_integrator();
-    void setup_shapes();
+    void setup_shape_for_body(RigidBody* body, const BodyDef& def);
+    void add_body_internal(const BodyDef& def, bool record_initial);
+    void add_constraint_internal(const ConstraintDef& def, bool record_initial);
+    void clear_runtime_world();
     void step_substeps(float dt);
     void detect_and_resolve_collisions();
     void solve_constraints(float dt);
     void apply_gravity();
     void update_sleeping(float dt);
     void validate_bodies();
-    void sync_body_shapes();
 
     World world;
     SimulationConfig config;
     SimulationState state;
     std::vector<std::string> warnings;
     std::unique_ptr<Integrator> integrator;
-    std::unique_ptr<UniformGravity> gravity_field;
+    std::unique_ptr<UniformGravityField> gravity_field;
     std::unordered_map<std::string, std::unique_ptr<geometry::Shape>> shapes;
     std::unordered_map<std::string, BodyDef> body_defs;
     std::unordered_map<std::string, ConstraintDef> constraint_defs;
+    std::unordered_map<std::string, std::vector<Constraint*>> constraint_rows;
     std::vector<ContactInfo> last_contacts;
     std::vector<BodyDef> initial_bodies;
     std::vector<ConstraintDef> initial_constraints;

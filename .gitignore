@@ -98,3 +98,36 @@ renderer_init.txt
 
 # Reference repos (learned patterns only, not part of REALIS)
 forks/
+
+# CMake / IDE build presets & WASM outputs
+build*/
+cmake-build-*/
+out/
+compile_commands.json
+*.wasm
+web/public/wasm/
+
+# Python / linter caches
+.mypy_cache/
+.ruff_cache/
+.tox/
+
+# CAE / CAD / Solver worker caches & generated outputs (Option A)
+data/cad_cache/
+data/jobs/
+data/artifacts/
+*.frd
+*.cvg
+*.sta
+*.12d
+*.msh
+*.brep
+*.vtk
+*.vtu
+
+# Frontend / TypeScript / OS extras
+.vite/
+web/.vite/
+*.tsbuildinfo
+Desktop.ini
+

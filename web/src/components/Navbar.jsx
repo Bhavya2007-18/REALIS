@@ -1,5 +1,5 @@
 import { Search, Bell, Settings, User, Box, SlidersHorizontal, Sparkles, FileJson, FolderOpen, Save, FilePlus, ChevronDown, Undo2, Redo2, Trash2, PenTool } from 'lucide-react'
-import { useStoreWithEqualityFn } from 'zustand/traditional'
+import { useStore as useZustandStore } from 'zustand'
 import useStore from '../store/useStore'
 import { useRef, useState } from 'react'
 export default function Navbar() {
@@ -13,39 +13,18 @@ export default function Navbar() {
     const isSketchImportOpen = useStore(s => s.isSketchImportOpen)
     const isPlaying = useStore(s => s.isPlaying)
 
-    
-    const objects = useStore(s => s.objects)
-    const setObjects = useStore(s => s.setObjects)
-    const layers = useStore(s => s.layers)
-    const setLayers = useStore(s => s.setLayers)
-    const shapes3D = useStore(s => s.shapes3D)
-    const setShapes3D = useStore(s => s.setShapes3D)
-    const constraints = useStore(s => s.constraints)
-    const setConstraints = useStore(s => s.setConstraints)
-    const activeLayerId = useStore(s => s.activeLayerId)
-    const setActiveLayerId = useStore(s => s.setActiveLayerId)
-
     const undo = useStore(s => s.undo)
     const redo = useStore(s => s.redo)
-    const canUndo = useStoreWithEqualityFn(useStore.temporal, s => (s.pastStates?.length ?? 0) > 0)
-    const canRedo = useStoreWithEqualityFn(useStore.temporal, s => (s.futureStates?.length ?? 0) > 0)
+    const canUndo = useZustandStore(useStore.temporal, s => (s.pastStates?.length ?? 0) > 0)
+    const canRedo = useZustandStore(useStore.temporal, s => (s.futureStates?.length ?? 0) > 0)
     const clearDesign = useStore(s => s.clearDesign)
 
     const fileInputRef = useRef(null)
     const [isFileMenuOpen, setIsFileMenuOpen] = useState(false)
 
     const handleExport = () => {
-        const projectData = {
-            version: '1.0',
-            app: 'REALIS Engineering',
-            timestamp: new Date().toISOString(),
-            objects,
-            layers,
-            shapes3D,
-            constraints,
-            activeLayerId
-        }
-        const blob = new Blob([JSON.stringify(projectData, null, 2)], { type: 'application/json' })
+        const json = useStore.getState().exportSceneJSON()
+        const blob = new Blob([json], { type: 'application/json' })
         const url = URL.createObjectURL(blob)
         const a = document.createElement('a')
         a.href = url
@@ -60,18 +39,14 @@ export default function Navbar() {
         if (!file) return
         const reader = new FileReader()
         reader.onload = (event) => {
-            try {
-                const data = JSON.parse(event.target.result)
-                if (data.objects) setObjects(data.objects)
-                if (data.layers) setLayers(data.layers)
-                if (data.shapes3D) setShapes3D(data.shapes3D)
-                if (data.constraints) setConstraints(data.constraints)
-                if (data.activeLayerId) setActiveLayerId(data.activeLayerId)
-            } catch {
-                alert("Invalid REALIS project file.")
+            const res = useStore.getState().importSceneJSON(event.target.result)
+            if (!res.ok) {
+                const msg = (res.diagnostics || []).map(d => d.message).join('\n') || 'Invalid REALIS project file.'
+                alert(`Failed to import REALIS project:\n${msg}`)
             }
         }
         reader.readAsText(file)
+        if (fileInputRef.current) fileInputRef.current.value = ''
         setIsFileMenuOpen(false)
     }
 

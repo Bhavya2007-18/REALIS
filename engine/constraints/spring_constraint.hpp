@@ -1,5 +1,6 @@
 #pragma once
 #include "constraint.hpp"
+#include <algorithm>
 #include <cmath>
 
 namespace realis {
@@ -11,37 +12,45 @@ public:
     float damping;
     float min_length;
     float max_length;
+    Vec3 anchor_a;
+    Vec3 anchor_b;
 
-    SpringConstraint(RigidBody* a, RigidBody* b)
-        : Constraint(a, b), rest_length(1.0f), stiffness(100.0f), 
-          damping(5.0f), min_length(0.0f), max_length(1e20f) {}
+    SpringConstraint(RigidBody* a, RigidBody* b = nullptr)
+        : Constraint(a, b), rest_length(1.0f), stiffness(100.0f),
+          damping(5.0f), min_length(0.0f), max_length(1e20f),
+          anchor_a(0, 0, 0), anchor_b(0, 0, 0) {}
 
     void pre_step(float dt) override {
-        if (!bodyA || !bodyB) return;
+        if (!bodyA || dt <= 1e-6f) return;
 
-        Vec3 pA = bodyA->position;
-        Vec3 pB = bodyB->position;
+        Vec3 rA = bodyA->orientation.rotate(anchor_a);
+        Vec3 pA = bodyA->position + rA;
+        Vec3 rB(0.0f, 0.0f, 0.0f);
+        Vec3 pB = anchor_b;
+        if (bodyB) {
+            rB = bodyB->orientation.rotate(anchor_b);
+            pB = bodyB->position + rB;
+        }
+
         Vec3 n = pB - pA;
         float d = n.magnitude();
-
-        if (d > 0.0001f) {
+        if (d > 1e-4f) {
             n = n * (1.0f / d);
         } else {
-            n = Vec3(0, 1, 0);
+            n = Vec3(0.0f, 1.0f, 0.0f);
         }
 
         linearA = n * -1.0f;
-        linearB = n;
+        angularA = rA.cross(n) * -1.0f;
+        linearB = bodyB ? n : Vec3(0.0f, 0.0f, 0.0f);
+        angularB = bodyB ? rB.cross(n) : Vec3(0.0f, 0.0f, 0.0f);
 
-        angularA = Vec3(0, 0, 0);
-        angularB = Vec3(0, 0, 0);
+        float target = std::max(min_length, std::min(max_length, rest_length));
+        C_val = d - target;
 
-        float clamped = std::max(min_length, std::min(max_length, d));
-        C_val = d - clamped;
-
-        float kp = stiffness * dt;
-        float kd = damping * dt;
-        bias = (kp * C_val) / dt;
+        // Soft spring velocity bias bounded to stay numerically stable.
+        float alpha = (stiffness * dt) / (1.0f + damping * dt + stiffness * dt * dt);
+        bias = alpha * C_val;
     }
 };
 

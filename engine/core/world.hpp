@@ -36,6 +36,12 @@ public:
 
   
   float get_time() const;
+  float get_dt() const { return timestep.get_dt(); }
+  void set_dt(float dt) { timestep.dt = dt; }
+  void advance_time() { timestep.advance(); }
+  void reset_time() { timestep.reset(); }
+  ConstraintSolver &get_constraint_solver() { return constraint_solver; }
+  ContactSolver &get_contact_solver() { return contact_solver; }
   
   std::vector<float> get_state() const override;
   void set_state(const std::vector<float> &state) override;

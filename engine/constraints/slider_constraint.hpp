@@ -1,5 +1,6 @@
 #pragma once
 #include "constraint.hpp"
+#include <algorithm>
 #include <cmath>
 
 namespace realis {
@@ -14,44 +15,72 @@ public:
     float stiffness;
     float damping;
 
-    SliderConstraint(RigidBody* a, RigidBody* b)
+    SliderConstraint(RigidBody* a, RigidBody* b = nullptr)
         : Constraint(a, b), anchor_a(0, 0, 0), anchor_b(0, 0, 0),
           axis(1, 0, 0), min_limit(-1e20f), max_limit(1e20f),
-          stiffness(100.0f), damping(5.0f) {}
+          stiffness(0.0f), damping(0.0f) {}
 
     void pre_step(float dt) override {
-        if (!bodyA || !bodyB) return;
+        (void)dt;
+        if (!bodyA) return;
 
-        Quat qA = bodyA->orientation;
-        Quat qB = bodyB->orientation;
-        Quat qA_inv(qA.w, -qA.x, -qA.y, -qA.z);
-        Quat qB_inv(qB.w, -qB.x, -qB.y, -qB.z);
+        Vec3 local_axis = axis.magnitude() > 1e-6f ? axis.normalized() : Vec3(1, 0, 0);
+        Vec3 world_axis = bodyA->orientation.rotate(local_axis).normalized();
 
-        Vec3 world_axis_a = qA * axis * qA_inv;
-        Vec3 world_axis_b = qB * axis * qB_inv;
+        Vec3 r_a = bodyA->orientation.rotate(anchor_a);
+        Vec3 world_anchor_a = bodyA->position + r_a;
 
-        Vec3 world_anchor_a = bodyA->position + (qA * anchor_a * qA_inv);
-        Vec3 world_anchor_b = bodyB->position + (qB * anchor_b * qB_inv);
+        Vec3 r_b(0.0f, 0.0f, 0.0f);
+        Vec3 world_anchor_b = anchor_b;
+        if (bodyB) {
+            r_b = bodyB->orientation.rotate(anchor_b);
+            world_anchor_b = bodyB->position + r_b;
+        }
 
-        Vec3 r_a = world_anchor_a - bodyA->position;
-        Vec3 r_b = world_anchor_b - bodyB->position;
+        Vec3 delta = world_anchor_b - world_anchor_a;
 
-        Vec3 perp1, perp2;
-        compute_tangents(world_axis_a, perp1, perp2);
+        if (motorEnabled) {
+            // Motor drives relative translation along the slider axis.
+            linearA = world_axis * -1.0f;
+            angularA = r_a.cross(world_axis) * -1.0f;
+            linearB = bodyB ? world_axis : Vec3(0.0f, 0.0f, 0.0f);
+            angularB = bodyB ? r_b.cross(world_axis) : Vec3(0.0f, 0.0f, 0.0f);
+            C_val = 0.0f;
+            bias = 0.0f;
+            return;
+        }
 
-        linearA = perp1 * -1.0f;
-        linearB = perp1;
-
-        angularA = r_a.cross(perp1) * -1.0f;
-        angularB = r_b.cross(perp1);
-
-        float pos_along_axis = (world_anchor_b - world_anchor_a).dot(world_axis_a);
+        // Check axial limits first; otherwise constrain transverse drift off-axis.
+        float pos_along_axis = delta.dot(world_axis);
         float clamped = std::max(min_limit, std::min(max_limit, pos_along_axis));
-        C_val = pos_along_axis - clamped;
+        float axial_err = pos_along_axis - clamped;
+        if (std::abs(axial_err) > 1e-5f) {
+            linearA = world_axis * -1.0f;
+            angularA = r_a.cross(world_axis) * -1.0f;
+            linearB = bodyB ? world_axis : Vec3(0.0f, 0.0f, 0.0f);
+            angularB = bodyB ? r_b.cross(world_axis) : Vec3(0.0f, 0.0f, 0.0f);
+            C_val = axial_err;
+            bias = 0.0f;
+            return;
+        }
 
-        float kp = stiffness * dt;
-        float kd = damping * dt;
-        bias = (kp * C_val) / dt;
+        Vec3 perp = delta - world_axis * pos_along_axis;
+        float perp_mag = perp.magnitude();
+        Vec3 perp_dir;
+        if (perp_mag > 1e-6f) {
+            perp_dir = perp * (1.0f / perp_mag);
+        } else {
+            Vec3 t1, t2;
+            compute_tangents(world_axis, t1, t2);
+            perp_dir = t1;
+        }
+
+        linearA = perp_dir * -1.0f;
+        angularA = r_a.cross(perp_dir) * -1.0f;
+        linearB = bodyB ? perp_dir : Vec3(0.0f, 0.0f, 0.0f);
+        angularB = bodyB ? r_b.cross(perp_dir) : Vec3(0.0f, 0.0f, 0.0f);
+        C_val = perp_mag;
+        bias = 0.0f;
     }
 
 private:

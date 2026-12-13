@@ -90,8 +90,8 @@ const validators = {
 
     add_joint(args) {
         const { type, targetA } = args;
-        if (!['distance', 'fixed'].includes(type)) {
-            return { status: 'invalid', reason: 'add_joint supports type "distance" or "fixed".' };
+        if (!['distance', 'fixed', 'hinge', 'slider', 'spring'].includes(type)) {
+            return { status: 'invalid', reason: 'add_joint supports type "distance", "fixed", "hinge", "slider", or "spring".' };
         }
         const a = targetA || useStore.getState().selectedIds[0] || useStore.getState().selected3DIds[0];
         if (!a) return { status: 'invalid', reason: 'No target object. Select one or pass targetA.' };

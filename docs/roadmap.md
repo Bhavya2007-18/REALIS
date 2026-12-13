@@ -1,256 +1,51 @@
-# REALIS Development Roadmap
+# REALIS Development Roadmap (Option A — Modular Web/Hybrid Platform, Rev 2)
 
-## Vision
+## Strategic Philosophy
+Measure REALIS's progress by **how many engineering problems it solves correctly, reproducibly, and explainably** — not by how many external solvers are loosely integrated.
 
-Build a **deterministic, validated, and documented** physics engine that prioritizes correctness over features.
-
----
-
-## Version 0.1 (Current) - Foundation
-
-**Goal**: Establish project structure and core principles
-
-✅ Completed:
-- [x] Project structure (physics_lab, engine, tests, tools, data, examples, docs)
-- [x] Core math primitives (Vec3, Mat3, Quat)
-- [x] Physics validation experiments (30+ Python modules)
-- [x] Integration methods (Euler, Semi-Implicit, Verlet)
-- [x] Basic rigid body dynamics
-- [x] Collision theory (1D, SAT, GJK)
-- [x] Constraint framework
-- [x] Documentation (assumptions, validation, limitations)
-
-🚧 In Progress:
-- [ ] Complete C++ implementations
-- [ ] Energy monitoring system
-- [ ] Example scenarios
-- [ ] Python bindings
+- **v1.0 Acceptance Target:** A unified mechanical design and verification environment for articulated mechanisms, demonstrated end-to-end on a **motor-driven crank–connecting-rod–piston assembly** (parametric CAD edit → verified native & WASM multibody dynamics → reaction forces/torques → physical bore load transfer → Gmsh `C3D10` mesh → CalculiX structural FEM → multi-QoI convergence → Three.js stress/displacement visualization → reproducible V&V report).
+- **Implementation Order:** Validate the data/ABI foundation and multibody physics engine **before** expanding CAD and external FEM workers, and defer non-v1 domains (CFD, thermal, Warp, expanded AI, WebXR, public SDK) to Stage 6.
 
 ---
 
-## Version 0.2 - Rigid Body Dynamics
+## Stage 0 — Baseline Audit & Stabilization (Completed)
+- [x] Codebase audit across `engine/`, `tools/`, `core/`, `web/`, `tests/`, `docs/`, `.agents/skills/`.
+- [x] Fixed C++17 `realis_core` compile errors, `World` constraint stepping, Baumgarte scaling, broadphase/narrowphase basics, `realis_sim_shared` C ABI DLL exports, and CTest registration.
+- [x] Added Python `ctypes` bridge (`tools/cpp_bridge.py`), fixed `tools/physics/` reference solver & `tools/server.py` provenance/context wiring, and fixed critical `web/` HTTP 422, telemetry, serialization, and workspace bugs.
 
-**Target**: Q2 2026
+## Stage 1 — Engineering Data Foundation & C ABI v2 (v1.0 P0)
+- [ ] Dependency-graph **SHA-256** versioning (`geometry_hash`, `topology_hash`, `material_mass_hash`, `material_structural_hash`, `assembly_hash`, `constraints_hash`, `loads_hash`, `boundary_conditions_hash`, `mesh_hash`, `solver_hash`, `result_hash`) + monotonic `project_revision` with selective invalidation (JS + Python hash parity).
+- [ ] Formal **C ABI v2** (`RealisStatus`, `RealisApiInfo`, `RealisVec3d`/`RealisQuatd`, `double` `RealisJointReaction`, explicit pointer ownership/thread affinity, and separated `max_force_N` `[N]` vs. `max_torque_Nm` `[N·m]`).
 
-### Core Features
-- [ ] Full rigid body implementation
-  - [x] Inertia tensor calculations
-  - [ ] Torque and angular dynamics
-  - [ ] Integration with semi-implicit Euler
-- [ ] Collision Detection
-  - [ ] Sphere-sphere
-  - [ ] Box-box (SAT)
-  - [ ] Sphere-box
-  - [ ] Convex-convex (GJK)
-- [ ] Contact Solver
-  - [ ] Impulse-based resolution
-  - [ ] Sequential impulse solver
-  - [ ] Warm starting
-- [ ] Basic Friction
-  - [ ] Static friction
-  - [ ] Dynamic friction (Coulomb model)
+## Stage 2 — Verified Multibody Engine (Native + WASM + Crank–Slider)
+- [ ] Promote internal C++ solver arithmetic to `double` (`float64`) and add scale-normalized force/moment equilibrium residuals (`R_F`, `R_M`).
+- [ ] Implement 5-DOF multi-row revolute & prismatic joints, gear constraints (separate benchmark), warm-starting, and joint reaction force/torque readouts.
+- [ ] Complete the 10-benchmark verification suite (free fall, simple & double pendulum, angular momentum, gear train, canonical 4-body/4-joint crank–slider, off-center SAT angular collision, mass/stiffness-ratio sweep, stiff spring, constraint drift stress test).
+- [ ] Wire double-precision `realis_sim_wasm` WebWorker into `web/` and pass automated **native-vs-WASM numerical parity tests**.
 
-### Validation
-- [ ] Free fall tests
-- [ ] Collision response validation
-- [ ] Energy conservation < 0.1% drift
-- [ ] Stacking stability tests
+## Stage 3 — Integrated v1 Mechanical CAD Workspace (`OpenCASCADE`)
+- [ ] Scoped v1 CAD via OpenCASCADE (`OCP`): parameter-driven mechanical parts (crank, connecting rod with tagged bore faces, piston), STEP import/export, assembly transforms, material & joint authoring, B-Rep validation, and geometry revision tracking.
+- [ ] 3D joint/axis/motor gizmos and per-domain stale-result banners in `web/`.
 
----
+## Stage 4 — Async Structural Verification (`Load Transfer` + `Gmsh` + `CalculiX`)
+- [ ] Asynchronous `SolverOrchestrator` → `JobQueue` → isolated `WorkerManager` (`CADWorker`, `GmshWorker`, `CalculiXWorker`) → SHA-256 `ArtifactStore` & `ProvenanceRegistry` (never execute external solvers inline in FastAPI).
+- [ ] Dedicated **Multibody-to-FEM Load-Transfer subsystem**: local-frame transform, half-bore cosine bearing pressure + moment distribution, optional quasi-static D'Alembert inertial loads, and explicit assumption logging.
+- [ ] Gmsh `C3D10` meshing (`min_jacobian_det`, `min_scaled_jacobian`, `minSICN`) + CalculiX static FEM + multi-QoI mesh convergence (displacement, strain energy, non-singular fillet probe stress, `σ_max/σ_p99` singularity check, GCI).
+- [ ] Three.js von Mises stress, displacement, and **Static Yield Safety Ratio** visualization with configurable acceptance criteria.
 
-## Version 0.3 - Constraints & Joints
+## Stage 5 — Engineering Credibility & V&V Reports (v1.0 Release Gate)
+- [ ] Automated timestep convergence runner (`dt`, `dt/2`, `dt/4`) and reproducible engineering report exporter (solver versions, SHA-256 hashes, inputs, assumptions, limitations, non-certification notice).
+- [ ] Experimental validation comparison harness (ASME V&V 10-2019 (R2025): `E = S - D`, combined uncertainty `u_val`) ready to ingest benchtop crank-slider rig measurements (crank `ω`, piston `x(t)`, acceleration, pin forces, rod strain gauges).
 
-**Target**: Q3 2026
-
-### Features
-- [ ] Constraint Solver
-  - [ ] Distance constraints
-  - [ ] Hinge joints
-  - [ ] Ball joints
-  - [ ] Fixed joints
-- [ ] Baumgarte Stabilization
-- [ ] Constraint Warm Starting
-- [ ] Multi-body Chains
-  - [ ] Forward kinematics ✓
-  - [ ] Inverse kinematics
-  - [ ] Joint limits
-
-### Examples
-- [ ] Simple pendulum
-- [x] Double pendulum theory
-- [ ] Rope physics
-- [ ] Ragdoll physics
+## Stage 6 — Post-v1 Expansion (Explicitly Deferred)
+- [ ] Thermal & thermomechanical coupling (Elmer / CalculiX thermal).
+- [ ] Fluid dynamics domain subsystem (OpenFOAM — turbulence, boundary layers, convergence per ASME V&V 20-2009 (R2021)).
+- [ ] GPU engineering kernels (NVIDIA Warp framework benchmarked against CalculiX/`realis_core`).
+- [ ] Grounded LLM engineering assistant & consolidated OpenCV sketch pipeline.
+- [ ] Full parametric sketch-constraint / feature-history CAD, WebXR spatial interface, and sandboxed Public Solver SDK.
 
 ---
 
-## Version 0.4 - Broadphase & Optimization
-
-**Target**:  Q4 2026
-
-### Features
-- [ ] Spatial Hashing Broadphase
-- [ ] AABB broadphase
-- [ ] Persistent contacts
-- [ ] Contact caching
-- [ ] SIMD optimization (SSE/AVX)
-- [ ] Multi-threading (experimental)
-
-### Performance Goals
-- [ ] 1000 rigid bodies @ 60 fps
-- [ ] 10000 contacts/frame
-- [ ] <1ms per frame (simple scenes)
-
----
-
-## Version 0.5 - Soft Bodies
-
-**Target**: Q1 2027
-
-### Features
-- [ ] Mass-Spring System
-  - [x] Theory validated
-  - [ ] C++ implementation
-  - [ ] Adaptive damping
-- [ ] Position-Based Dynamics (PBD)
-  - [ ] Distance constraints
-  - [ ] Bending constraints
-  - [ ] Volume conservation
-- [ ] Cloth Simulation
-  - [ ] Triangle mesh
-  - [ ] Self-collision
-  - [ ] Tearing (optional)
-
-### Examples
-- [x] Cloth drop concept
-- [ ] Flag waving
-- [ ] Soft body deformation
-
----
-
-## Version 0.6 - Fluids (SPH)
-
-**Target**: Q2 2027
-
-### Features
-- [ ] SPH Implementation
-  - [x] Theory validated
-  - [ ] Kernel functions
-  - [ ] Pressure solver
-  - [ ] Viscosity
-- [ ] Boundary Conditions
-  - [ ] Solid walls
-  - [ ] Free surface
-- [ ] Surface Reconstruction
-  - [ ] Marching cubes
-  - [ ] Rendering
-
-### Examples
-- [x] Water splash concept
-- [ ] Dam break
-- [ ] Fluid-rigid coupling
-
----
-
-## Version 0.7 - Advanced Dynamics
-
-**Target**: Q3 2027
-
-### Features
-- [ ] Featherstone Algorithm
-  - [ ] Articulated body dynamics
-  - [ ] O(n) complexity
-  - [ ] Joint motors
-- [ ] Continuous Collision Detection (CCD)
-  - [ ] Conservative advancement
-  - [ ] Root finding
-- [ ] Advanced Integrators
-  - [ ] RK4
-  - [ ] Implicit methods
-  - [] Adaptive timestep (optional)
-
----
-
-## Version 0.8 - Electromagnetism & Thermodynamics
-
-**Target**: Q4 2027
-
-### Features
-- [ ] Electromagnetic Fields
-  - [x] Maxwell equations (theory)
-  - [ ] Charged particle dynamics
-  - [ ] Magnetic forces
-- [ ] Heat Transfer
-  - [x] Diffusion equation (theory)
-  - [ ] Thermal coupling
-  - [ ] Phase transitions (ice/water/steam)
-
-### Research Directions
-- [ ] Fluid-electromagnetic coupling
-- [ ] Thermally-driven flow
-
----
-
-## Version 0.9 - Production Polish
-
-**Target**: Q1 2028
-
-### Features
-- [ ] Full Python API
-- [ ] Scene file format (validated)
-- [ ] Result serialization
-- [ ] Performance profiling tools
-- [ ] Visualization tools
-- [ ] Comprehensive examples
-
-### Quality
-- [ ] 95%+ test coverage
-- [ ] Zero memory leaks
-- [ ] Full documentation
-- [ ] Tutorials and guides
-
----
-
-## Version 1.0 - Public Release
-
-**Target**: Q2 2028
-
-### Criteria for 1.0
-- ✅ All physics validated
-- ✅ Energy drift < 0.01% for standard scenarios
-- ✅ 1000+ rigid bodies @ 60fps
-- ✅ Complete documentation
-- ✅ Production examples
-- ✅ Stable API
-- ✅ CI/CD pipeline
-- ✅ Cross-platform (Windows, Linux, macOS)
-
----
-
-## Post-1.0 Research
-
-### Advanced Topics
-- Quantum mechanics integration
-- Relativistic dynamics
-- N-body gravitational systems
-- Complex fluids (non-Newtonian)
-- Granular materials
-- Fracture mechanics
-
-### Performance
-- GPU acceleration (CUDA/OpenCL)
-- Distributed simulation
-- Real-time VR integration
-
----
-
-## Principles
-
-1. **No feature without validation**
-2. **Document limitations honestly**
-3. **Correctness > performance**
-4. **Backward compatibility after 1.0**
-5. **Open science approach**
-
----
-
-**Last updated**: 2026-02-02 by **Antigravity**
+**Detailed implementation plan**: [docs/superpowers/plans/2026-12-13-realis-option-a-dev-plan.md](superpowers/plans/2026-12-13-realis-option-a-dev-plan.md)
+**Architecture specification**: [docs/superpowers/specs/2026-12-13-realis-option-a-architecture.md](superpowers/specs/2026-12-13-realis-option-a-architecture.md)
+**Last updated**: 2026-12-13

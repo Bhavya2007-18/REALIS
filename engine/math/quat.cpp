@@ -13,12 +13,15 @@ Quat Quat::operator*(const Quat &other) const {
 
 void Quat::normalize() {
   float magSq = w * w + x * x + y * y + z * z;
-  if (magSq > 0.0f) {
+  if (magSq > 1e-12f) {
     float mag = std::sqrt(magSq);
     w /= mag;
     x /= mag;
     y /= mag;
     z /= mag;
+  } else {
+    w = 1.0f;
+    x = y = z = 0.0f;
   }
 }
 

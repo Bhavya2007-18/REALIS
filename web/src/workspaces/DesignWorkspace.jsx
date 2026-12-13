@@ -627,11 +627,12 @@ export default function DesignWorkspace() {
             }
         }
 
+        if (currentAction.type === 'select_window') {
+            setCurrentAction(prev => ({ ...prev, currentX: x, currentY: y }))
+            return
+        }
+
         setObjects(prev => prev.map(obj => {
-            if (currentAction.type === 'select_window') {
-                setCurrentAction(prev => ({ ...prev, currentX: x, currentY: y }))
-                return
-            }
 
             if (currentAction.type === 'create_rect' && obj.id === currentAction.id) {
                 
@@ -978,25 +979,32 @@ export default function DesignWorkspace() {
 
             // ── Step 1: Try the backend API ──────────────────────────────
             let backendFrames = null;
-            const apiBase = import.meta.env.VITE_API_URL;
+            const apiBase = import.meta.env.VITE_API_BASE || import.meta.env.VITE_API_URL;
             const host = window.location.hostname === 'localhost' ? '127.0.0.1' : window.location.hostname;
             const targetUrl = apiBase ? `${apiBase}/simulate` : `http://${host}:8000/simulate`;
 
             try {
                 const payload = {
                     objects: combinedObjects,
-                    constraints: constraints.map(c => ({
-                        id: c.id,
+                    constraints: constraints.map((c, idx) => ({
+                        id: c.id || `con_${idx}`,
                         type: c.type,
-                        target_a: c.targetA,
-                        target_b: c.targetB,
+                        target_a: c.targetA ?? c.objectA,
+                        target_b: c.targetB ?? c.objectB ?? null,
                         pivot_a: c.pivotA || { x: 0, y: 0, z: 0 },
                         pivot_b: c.pivotB || { x: 0, y: 0, z: 0 },
                         axis: c.axis || { x: 0, y: 1, z: 0 },
                         distance: c.distance,
-                        angle_limit: c.angleLimit
+                        angle_limit: c.angleLimit,
+                        motor_enabled: Boolean(c.motorEnabled ?? false),
+                        target_velocity: Number(c.targetVelocity ?? 0),
+                        max_force: Number(c.maxForce ?? 1000)
                     })),
-                    gravity: simulationSettings.gravity,
+                    gravity: {
+                        x: simulationSettings.gravity?.x ?? 0,
+                        y: -(simulationSettings.gravity?.y ?? 9.81),
+                        z: simulationSettings.gravity?.z ?? 0
+                    },
                     point_gravity: simulationSettings.pointGravity,
                     time_step: simulationSettings.timeStep,
                     sub_steps: simulationSettings.subSteps,

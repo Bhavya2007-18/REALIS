@@ -38,17 +38,19 @@ export function solveContactConstraints(
         bodyA.linearVelocity.x += c.jacobian.linearA.x * deltaLambda * bodyA.invMass;
         bodyA.linearVelocity.y += c.jacobian.linearA.y * deltaLambda * bodyA.invMass;
         bodyA.linearVelocity.z += c.jacobian.linearA.z * deltaLambda * bodyA.invMass;
-        bodyA.angularVelocity.x += c.jacobian.angularA.x * deltaLambda; // already in invI space
-        bodyA.angularVelocity.y += c.jacobian.angularA.y * deltaLambda;
-        bodyA.angularVelocity.z += c.jacobian.angularA.z * deltaLambda;
+        const dwA = m3MultiplyVec(bodyA.invInertiaTensor, v3Scale(c.jacobian.angularA, deltaLambda));
+        bodyA.angularVelocity.x += dwA.x;
+        bodyA.angularVelocity.y += dwA.y;
+        bodyA.angularVelocity.z += dwA.z;
       }
       if (bodyB.type !== 'static') {
         bodyB.linearVelocity.x += c.jacobian.linearB.x * deltaLambda * bodyB.invMass;
         bodyB.linearVelocity.y += c.jacobian.linearB.y * deltaLambda * bodyB.invMass;
         bodyB.linearVelocity.z += c.jacobian.linearB.z * deltaLambda * bodyB.invMass;
-        bodyB.angularVelocity.x += c.jacobian.angularB.x * deltaLambda;
-        bodyB.angularVelocity.y += c.jacobian.angularB.y * deltaLambda;
-        bodyB.angularVelocity.z += c.jacobian.angularB.z * deltaLambda;
+        const dwB = m3MultiplyVec(bodyB.invInertiaTensor, v3Scale(c.jacobian.angularB, deltaLambda));
+        bodyB.angularVelocity.x += dwB.x;
+        bodyB.angularVelocity.y += dwB.y;
+        bodyB.angularVelocity.z += dwB.z;
       }
     }
 
@@ -79,17 +81,19 @@ export function solveContactConstraints(
         bodyA.linearVelocity.x += fc.jacobian.linearA.x * deltaLambda * bodyA.invMass;
         bodyA.linearVelocity.y += fc.jacobian.linearA.y * deltaLambda * bodyA.invMass;
         bodyA.linearVelocity.z += fc.jacobian.linearA.z * deltaLambda * bodyA.invMass;
-        bodyA.angularVelocity.x += fc.jacobian.angularA.x * deltaLambda;
-        bodyA.angularVelocity.y += fc.jacobian.angularA.y * deltaLambda;
-        bodyA.angularVelocity.z += fc.jacobian.angularA.z * deltaLambda;
+        const dwA = m3MultiplyVec(bodyA.invInertiaTensor, v3Scale(fc.jacobian.angularA, deltaLambda));
+        bodyA.angularVelocity.x += dwA.x;
+        bodyA.angularVelocity.y += dwA.y;
+        bodyA.angularVelocity.z += dwA.z;
       }
       if (bodyB.type !== 'static') {
         bodyB.linearVelocity.x += fc.jacobian.linearB.x * deltaLambda * bodyB.invMass;
         bodyB.linearVelocity.y += fc.jacobian.linearB.y * deltaLambda * bodyB.invMass;
         bodyB.linearVelocity.z += fc.jacobian.linearB.z * deltaLambda * bodyB.invMass;
-        bodyB.angularVelocity.x += fc.jacobian.angularB.x * deltaLambda;
-        bodyB.angularVelocity.y += fc.jacobian.angularB.y * deltaLambda;
-        bodyB.angularVelocity.z += fc.jacobian.angularB.z * deltaLambda;
+        const dwB = m3MultiplyVec(bodyB.invInertiaTensor, v3Scale(fc.jacobian.angularB, deltaLambda));
+        bodyB.angularVelocity.x += dwB.x;
+        bodyB.angularVelocity.y += dwB.y;
+        bodyB.angularVelocity.z += dwB.z;
       }
     }
   }
@@ -127,9 +131,9 @@ function solveFixedJoint(joint: PhysicsJoint, bodyA: PhysicsBody, bodyB: Physics
   const force = v3Add(correction, v3Scale(v3Sub(bodyA.linearVelocity, bodyB.linearVelocity), -damping));
   if (bodyA.type !== 'static') { bodyA.linearVelocity.x += force.x * bodyA.invMass * dt; bodyA.linearVelocity.y += force.y * bodyA.invMass * dt; bodyA.linearVelocity.z += force.z * bodyA.invMass * dt; }
   if (bodyB.type !== 'static') { bodyB.linearVelocity.x -= force.x * bodyB.invMass * dt; bodyB.linearVelocity.y -= force.y * bodyB.invMass * dt; bodyB.linearVelocity.z -= force.z * bodyB.invMass * dt; }
-  // Orientation correction
-  const qDiff = { x: joint.axisA.x - joint.axisB.x, y: joint.axisA.y - joint.axisB.y, z: joint.axisA.z - joint.axisB.z, w: 1 - (joint.axisA.w || 0) - (joint.axisB.w || 0) };
-  const angCorr = { x: qDiff.x * stiffness * dt, y: qDiff.y * stiffness * dt, z: qDiff.z * stiffness * dt };
+  // Orientation / angular velocity locking
+  const relAngVel = v3Sub(bodyA.angularVelocity, bodyB.angularVelocity);
+  const angCorr = v3Scale(relAngVel, -Math.min(1, damping * dt));
   if (bodyA.type !== 'static') { bodyA.angularVelocity.x += angCorr.x; bodyA.angularVelocity.y += angCorr.y; bodyA.angularVelocity.z += angCorr.z; }
   if (bodyB.type !== 'static') { bodyB.angularVelocity.x -= angCorr.x; bodyB.angularVelocity.y -= angCorr.y; bodyB.angularVelocity.z -= angCorr.z; }
 }
