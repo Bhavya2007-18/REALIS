@@ -1,9 +1,10 @@
 import React from 'react'
-import { Files, Search, GitBranch, Play, Boxes, Settings, User, PenTool } from 'lucide-react'
+import { Files, Search, GitBranch, Play, Boxes, Library, Settings, User, PenTool } from 'lucide-react'
 import useStore from '../store/useStore'
 
 const ACTIONS = [
     { id: 'explorer', icon: Files, label: 'Explorer' },
+    { id: 'libraries', icon: Library, label: 'Libraries' },
     { id: 'search', icon: Search, label: 'Search' },
     { id: 'git', icon: GitBranch, label: 'Source Control' },
     { id: 'debug', icon: Play, label: 'Run and Debug' },

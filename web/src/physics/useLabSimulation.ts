@@ -62,7 +62,7 @@ export function useLabSimulation(options: LabSimulationOptions) {
       const elapsed = Math.min((now - lastTimeRef.current) / 1000, 0.05);
       lastTimeRef.current = now;
 
-      const nextSnap = solverRef.current.step(elapsed);
+      const nextSnap = solverRef.current.step(elapsed) ?? solverRef.current.getSnapshot();
       setSnapshot({ ...nextSnap });
       onSnapshot?.(nextSnap);
 
@@ -95,7 +95,7 @@ export function useLabSimulation(options: LabSimulationOptions) {
 
   const handleStepForward = useCallback((dt?: number) => {
     if (!isPlaying) {
-      const nextSnap = solverRef.current.step(dt ?? 0.016);
+      const nextSnap = solverRef.current.step(dt ?? 0.016) ?? solverRef.current.getSnapshot();
       setSnapshot({ ...nextSnap });
       onSnapshot?.(nextSnap);
     }

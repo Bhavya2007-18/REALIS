@@ -1,6 +1,6 @@
 import React, { useRef, useState, useEffect, useMemo, Suspense } from 'react';
 import { Canvas, useLoader, useFrame, useThree } from '@react-three/fiber';
-import { OrbitControls, Grid, Environment, TransformControls, GizmoHelper, GizmoViewport, useProgress, Html } from '@react-three/drei';
+import { OrbitControls, Grid, Environment, Lightformer, TransformControls, GizmoHelper, GizmoViewport, useProgress, Html } from '@react-three/drei';
 import * as THREE from 'three';
 import { Grid as GridIcon, Maximize2, Minimize2 } from 'lucide-react';
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader';
@@ -11,10 +11,75 @@ import WaterSurface from './WaterSurface';
 import VectorOverlay from './VectorOverlay';
 import JointGizmos from './JointGizmos';
 import StaleBanner from './StaleBanner';
+import StressOverlay from './StressOverlay';
+import ColorbarLegend from './ColorbarLegend';
+
+function CadRenderMesh({ renderMesh }) {
+    const geometry = useMemo(() => {
+        if (!renderMesh?.vertices?.length || !renderMesh?.indices?.length) return null;
+        const pos = new Float32Array(renderMesh.vertices.length * 3);
+        for (let i = 0; i < renderMesh.vertices.length; i++) {
+            pos[i * 3] = renderMesh.vertices[i][0];
+            pos[i * 3 + 1] = renderMesh.vertices[i][1];
+            pos[i * 3 + 2] = renderMesh.vertices[i][2];
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        geo.setIndex(renderMesh.indices);
+        geo.computeVertexNormals();
+        return geo;
+    }, [renderMesh]);
+
+    useEffect(() => {
+        return () => {
+            if (geometry) geometry.dispose();
+        };
+    }, [geometry]);
+
+    if (!geometry) return null;
+    return (
+        <mesh geometry={geometry} castShadow receiveShadow name="realis-cad-brep-preview">
+            <meshStandardMaterial color="#38bdf8" metalness={0.55} roughness={0.35} side={THREE.DoubleSide} />
+        </mesh>
+    );
+}
 
 function Loader() {
   const { progress } = useProgress()
   return <Html center className="text-white text-xs font-mono bg-black/50 p-2 rounded">{progress.toFixed(0)}% loaded</Html>
+}
+
+class ViewportErrorBoundary extends React.Component {
+    constructor(props) {
+        super(props);
+        this.state = { hasError: false, error: null };
+    }
+    static getDerivedStateFromError(error) {
+        return { hasError: true, error };
+    }
+    componentDidCatch(error, info) {
+        console.error('Viewport3D render error:', error, info);
+    }
+    render() {
+        if (this.state.hasError) {
+            return (
+                <div className="w-full h-full flex flex-col items-center justify-center bg-[#0a0f1a] text-slate-300 p-6 gap-3">
+                    <div className="text-sm font-mono font-bold text-rose-400">3D VIEWPORT ERROR</div>
+                    <div className="text-xs font-mono text-slate-400 max-w-md text-center">
+                        {this.state.error?.message || String(this.state.error || 'WebGL rendering failed')}
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => this.setState({ hasError: false, error: null })}
+                        className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-mono text-white cursor-pointer"
+                    >
+                        Retry 3D Viewport
+                    </button>
+                </div>
+            );
+        }
+        return this.props.children;
+    }
 }
 
 // Maps a 2D canvas object to its 3D world origin.
@@ -551,8 +616,6 @@ const Extrudable2DShape = React.memo(({ obj, isPlaying, simulationFrames, curren
         return null;
     }, [obj, depth, customShape]);
 
-    if (!geometryProps) return null;
-
     const selectionEdgeGeo = React.useMemo(() => {
         if (!isSelected || !geometryProps) return null;
         let baseGeo;
@@ -571,6 +634,8 @@ const Extrudable2DShape = React.memo(({ obj, isPlaying, simulationFrames, curren
             if (selectionEdgeGeo) selectionEdgeGeo.dispose();
         };
     }, [selectionEdgeGeo]);
+
+    if (!geometryProps) return null;
 
     const meshNode = (
         <group ref={groupRef} position={currentPos} rotation={simState ? currentRot : (customShape ? [-Math.PI / 2, 0, 0] : currentRot)}>
@@ -706,6 +771,20 @@ export default function Viewport3D({ objects, renderBodies }) {
         () => (objects || []).filter(o => o.visible !== false && !(o.layerId && hiddenLayerIds.has(o.layerId))),
         [objects, hiddenLayerIds]
     );
+    const femResult = useStore(s => s.femResult);
+    const femSettings = useStore(s => s.femSettings);
+    const staleDomains = useStore(s => s.staleDomains);
+    const cadExtrudeResult = useStore(s => s.cadExtrudeResult);
+
+    const conrodPose = useMemo(() => {
+        const conrod = shapes3D.find(
+            (s) => s.id === 'conrod' || String(s.name || '').toLowerCase().includes('connecting')
+        );
+        if (!conrod) return { position: [0, 0, 0], rotation: [0, 0, 0] };
+        const pos = Array.isArray(conrod.position) ? conrod.position : [0, 0, 0];
+        const rot = Array.isArray(conrod.rotation) ? conrod.rotation : [0, 0, 0];
+        return { position: pos, rotation: rot };
+    }, [shapes3D]);
 
     return (
         <div className="w-full h-full relative group">
@@ -724,6 +803,8 @@ export default function Viewport3D({ objects, renderBodies }) {
                 </button>
             </div>
 
+            <ViewportErrorBoundary>
+            <Suspense fallback={<div className="w-full h-full flex items-center justify-center bg-[#0a0f1a] text-xs font-mono text-slate-400">Initializing 3D viewport…</div>}>
             <Canvas
                 camera={{ position: [100, 100, 100], fov: 46 }}
                 shadows
@@ -736,12 +817,18 @@ export default function Viewport3D({ objects, renderBodies }) {
             >
                 <color attach="background" args={['#0a0f1a']} />
                 <fog attach="fog" args={['#0a0f1a', 180, 520]} />
-                <ambientLight intensity={0.14} />
+                <ambientLight intensity={0.28} />
+                <hemisphereLight args={['#dbeafe', '#1e293b', 0.45]} />
                 <directionalLight position={[120, 220, 90]} intensity={1.5} castShadow shadow-mapSize={[2048, 2048]} shadow-bias={-0.0002} />
                 <directionalLight position={[-90, 100, -70]} intensity={0.42} />
                 <directionalLight position={[0, 80, -220]} intensity={0.26} color="#a5b4fc" />
 
-                <Environment preset="city" />
+                {/* Procedural offline-safe IBL environment (no external HDR CDN fetch) */}
+                <Environment resolution={128}>
+                    <Lightformer form="rect" intensity={2} position={[0, 10, 0]} rotation={[Math.PI / 2, 0, 0]} scale={[20, 20, 1]} color="#e2e8f0" />
+                    <Lightformer form="rect" intensity={1.2} position={[12, 4, 8]} rotation={[0, -Math.PI / 3, 0]} scale={[12, 8, 1]} color="#bfdbfe" />
+                    <Lightformer form="rect" intensity={0.8} position={[-12, 4, -8]} rotation={[0, Math.PI / 3, 0]} scale={[12, 8, 1]} color="#cbd5e1" />
+                </Environment>
                 {useStore.getState().water?.enabled && <WaterSurface />}
 
                 {/* Engineering Grid */}
@@ -816,18 +903,35 @@ export default function Viewport3D({ objects, renderBodies }) {
                 <ExtrudePreview />
             </Suspense>
 
-            {/* Constraints / Joints */}
-            {constraints.map(c => (
-                <React.Fragment key={c.id}>
-                    <JointMarker constraint={c} />
-                    {c.type === 'distance' && <DistanceRod constraint={c} />}
-                </React.Fragment>
-            ))}
+            {/* Constraints / Joints (revolute/prismatic/hinge/slider rendered by JointGizmos) */}
+            {constraints.map(c => {
+                const k = String(c.type || '').toLowerCase();
+                const handledByGizmos = ['revolute', 'prismatic', 'hinge', 'slider'].includes(k);
+                return (
+                    <React.Fragment key={c.id}>
+                        {!handledByGizmos && <JointMarker constraint={c} />}
+                        {k === 'distance' && <DistanceRod constraint={c} />}
+                    </React.Fragment>
+                );
+            })}
 
             {/* Collisions for current frame */}
             {simulationFrames[currentFrameIndex]?.contacts?.map((contact, idx) => (
                 <CollisionMarker key={`contact-${idx}`} contact={contact} />
             ))}
+
+            {cadExtrudeResult?.valid && cadExtrudeResult.render_mesh && (
+                <CadRenderMesh renderMesh={cadExtrudeResult.render_mesh} />
+            )}
+
+            {femSettings?.showStressOverlay && femResult?.valid && (
+                <group position={conrodPose.position} rotation={conrodPose.rotation}>
+                    <StressOverlay
+                        femResult={femResult}
+                        deformationScale={femSettings?.deformationScale ?? 15.0}
+                    />
+                </group>
+            )}
 
             <JointGizmos />
             <VectorOverlay />
@@ -840,9 +944,20 @@ export default function Viewport3D({ objects, renderBodies }) {
 
             <CameraRig objects={visibleObjects} shapes3D={visibleShapes3D} disabled={isPlaying} />
         </Canvas>
+        </Suspense>
+        </ViewportErrorBoundary>
         <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-20">
             <StaleBanner />
         </div>
+        {femSettings?.showStressOverlay && femResult?.valid && (
+            <div className="pointer-events-auto absolute bottom-4 left-4 z-20">
+                <ColorbarLegend
+                    femResult={femResult}
+                    userTargetSafetyRatio={femSettings?.targetSafetyRatio ?? 2.0}
+                    isStale={Boolean(staleDomains?.fem)}
+                />
+            </div>
+        )}
         </div>
     );
 }

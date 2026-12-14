@@ -12,6 +12,7 @@ try:
     from tools.cad.ocp_service import cad_kernel_info
     from tools.solvers.api import solvers_router
     from tools.vv.api import vv_router
+    from tools.libraries.api import libraries_router
     from tools.cpp_bridge import is_cpp_available, cpp_library_path, cpp_api_info, simulate_cpp
 except ImportError:
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -20,6 +21,7 @@ except ImportError:
     from tools.cad.ocp_service import cad_kernel_info
     from tools.solvers.api import solvers_router
     from tools.vv.api import vv_router
+    from tools.libraries.api import libraries_router
     from tools.cpp_bridge import is_cpp_available, cpp_library_path, cpp_api_info, simulate_cpp
 
 # Ensure REALIS root is in scope for core.ai_import
@@ -49,6 +51,7 @@ app.include_router(sketch_router)
 app.include_router(cad_router)
 app.include_router(solvers_router)
 app.include_router(vv_router)
+app.include_router(libraries_router)
 
 
 class Vector3(BaseModel):
@@ -203,6 +206,7 @@ def health_check():
         "available_backends": ["cpp", "python"] if cpp_ok else ["python"],
         "physics_enabled": True,
         "sketch_pipeline": "local-opencv",
+        "libraries_api": "/api/libraries",
     }
 
 

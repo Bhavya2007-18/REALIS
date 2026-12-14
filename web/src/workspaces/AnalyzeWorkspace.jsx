@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState, useMemo } from 'react';
 import { Activity, Gauge, Zap, BarChart3, Settings2, Play, Square, SkipBack, Info, ChevronRight, Share2 } from 'lucide-react';
 import useStore from '../store/useStore';
 import SimulationEngine from '../utils/simulationEngine';
+import StructuralFemPanel from '../components/StructuralFemPanel';
+import StaleBanner from '../components/StaleBanner';
 
 export default function AnalyzeWorkspace() {
     const objects = useStore(state => state.objects);
@@ -262,7 +264,10 @@ export default function AnalyzeWorkspace() {
                     </div>
                 </div>
 
-                <div className="flex-1 overflow-y-auto p-6 space-y-8 custom-scrollbar">
+                <div className="flex-1 overflow-y-auto p-6 space-y-6 custom-scrollbar">
+                    <StaleBanner />
+                    <StructuralFemPanel />
+
                     {}
                     <section>
                          <h4 className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-4 flex items-center gap-2">

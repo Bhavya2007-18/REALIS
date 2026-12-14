@@ -115,7 +115,7 @@ function LabProperties({ labData, openSections, toggleSection, handleLabConfigCh
                                         : labData.type === 'inclined_friction_ramp'
                                             ? `t ${labData.snapshot.time.toFixed(2)}s · s ${labData.snapshot.rampState?.s.toFixed(2) ?? 0}m · v ${labData.snapshot.rampState?.v.toFixed(2) ?? 0}m/s · ${labData.snapshot.state}`
                                             : labData.type === 'v6_engine'
-                                                ? `RPM ${Math.round(labData.snapshot.RPM)} · Torq ${Math.round(labData.snapshot.totalTorque)}N·m · Pwr ${labData.snapshot.powerOutput.toFixed(1)}kW · θ ${(labData.snapshot.crankAngleDeg).toFixed(0)}°`
+                                                ? `RPM ${Math.round(labData.snapshot.RPM ?? 0)} · Torq ${Math.round(labData.snapshot.totalTorque ?? 0)}N·m · Pwr ${(labData.snapshot.powerOutputkW ?? labData.snapshot.powerOutput ?? 0).toFixed(1)}kW · θ ${(labData.snapshot.crankAngleDeg ?? 0).toFixed(0)}°`
                                                 : labData.type === 'elastic_collision'
                                                     ? `A: ${(labData.snapshot.objectA?.velocity ?? 0).toFixed(2)} m/s · B: ${(labData.snapshot.objectB?.velocity ?? 0).toFixed(2)} m/s · p = ${(labData.snapshot.system?.totalMomentum ?? 0).toFixed(3)} kg·m/s`
                                                     : `t ${(labData.snapshot.time ?? 0).toFixed(2)}s · x ${(labData.snapshot.x ?? 0).toFixed(1)}m · y ${(labData.snapshot.y ?? 0).toFixed(1)}m · v ${(labData.snapshot.speed ?? 0).toFixed(1)}m/s`
@@ -164,10 +164,10 @@ function LabProperties({ labData, openSections, toggleSection, handleLabConfigCh
                         )}
                         {labData.type === 'v6_engine' && (
                             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                                <Stat label="Engine RPM" value={Math.round(labData.snapshot.RPM)} unit="rpm" color="text-sky-400" />
-                                <Stat label="Total Torque" value={Math.round(labData.snapshot.totalTorque)} unit="N·m" color="text-amber-400" />
-                                <Stat label="Power Output" value={labData.snapshot.powerOutput.toFixed(1)} unit="kW" color="text-emerald-400" />
-                                <Stat label="Crank Angle" value={labData.snapshot.crankAngleDeg.toFixed(1)} unit="°" />
+                                <Stat label="Engine RPM" value={Math.round(labData.snapshot.RPM ?? 0)} unit="rpm" color="text-sky-400" />
+                                <Stat label="Total Torque" value={Math.round(labData.snapshot.totalTorque ?? 0)} unit="N·m" color="text-amber-400" />
+                                <Stat label="Power Output" value={(labData.snapshot.powerOutputkW ?? labData.snapshot.powerOutput ?? 0).toFixed(1)} unit="kW" color="text-emerald-400" />
+                                <Stat label="Crank Angle" value={(labData.snapshot.crankAngleDeg ?? 0).toFixed(1)} unit="°" />
                             </div>
                         )}
 

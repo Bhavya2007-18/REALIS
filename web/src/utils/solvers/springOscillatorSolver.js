@@ -149,6 +149,7 @@ export class SpringOscillatorPhysicsSolver {
         if (this.time - this.lastStrobeTime >= this.config.strobeInterval) {
             this.recordPoint();
         }
+        return this.getSnapshot();
     }
 
     recordPoint() {

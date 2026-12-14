@@ -16,6 +16,7 @@ import InclinedRampLab from '../components/InclinedRampLab';
 import CrankSliderLab from '../components/CrankSliderLab';
 import CollisionLab from '../components/CollisionLab';
 import SceneFileActions from '../components/SceneFileActions';
+import StaleBanner from '../components/StaleBanner';
 import MechanicsSolver from '../utils/solvers/mechanicsSolver';
 import ThermalSolver from '../utils/solvers/thermalSolver';
 import V6PhysicsSolver, { V6_CONFIG } from '../utils/solvers/v6PhysicsSolver';
@@ -524,6 +525,11 @@ export default function SimulateWorkspace() {
 
             { }
             <div className="flex-1 relative pt-14">
+                {!is3DView && (
+                    <div className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 z-30">
+                        <StaleBanner />
+                    </div>
+                )}
                 {ActiveLab ? (
                     <LabErrorBoundary key={simulationPreset}>
                         <ActiveLab />

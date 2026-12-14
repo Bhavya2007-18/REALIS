@@ -8,6 +8,10 @@ import SceneFileActions from '../components/SceneFileActions'
 import { normalizeDraftToSimObject } from '../utils/draftEntityAdapter'
 import { newEntityId, withEntityIdentity } from '../scene/entity'
 import { exportScene } from '../services/exportManager'
+import { buildExtrude2DPayload } from '../scene/extract2DProfileForCad'
+import { createCrankSliderAssembly } from '../scene/crankSliderAssembly'
+
+const CAD_API_BASE = import.meta.env.VITE_API_BASE || import.meta.env.VITE_API_URL || 'http://localhost:8000';
 
 export default function DesignWorkspace() {
     const activeTool = useStore((s) => s.activeTool)
@@ -21,6 +25,9 @@ export default function DesignWorkspace() {
     const SNAP_THRESHOLD = 15;
     const [exportMenuOpen, setExportMenuOpen] = useState(false)
     const [exporting, setExporting] = useState(false)
+    const [cadStatusMsg, setCadStatusMsg] = useState(null)
+    const [isExtrudingCad, setIsExtrudingCad] = useState(false)
+    const setCadExtrudeResult = useStore((s) => s.setCadExtrudeResult)
 
     
     const objects = useStore((s) => s.objects)
@@ -77,6 +84,59 @@ export default function DesignWorkspace() {
     const panRef = useRef({ x: 0, y: 0, startX: 0, startY: 0, panning: false })
     const [snapPoint, setSnapPoint] = useState(null)
     const [cursorPos, setCursorPos] = useState({ x: 0, y: 0 })
+
+    const handleExtrude2DToCad = async () => {
+        const primaryObj = objects.find((o) => selectedIds.includes(o.id)) ||
+            objects.find((o) => ['rect', 'circle', 'polygon'].includes(o.type));
+        const built = buildExtrude2DPayload(primaryObj, objects, { thicknessMm: 12 });
+        if (!built.ok) {
+            setCadStatusMsg({ ok: false, text: built.error });
+            return;
+        }
+        setIsExtrudingCad(true);
+        setCadStatusMsg({ ok: true, text: 'Extruding 2D profile with build123d (subtracting interior bores)…' });
+        try {
+            const res = await fetch(`${CAD_API_BASE}/api/cad/extrude_2d`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(built.payload),
+            });
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                throw new Error(err.detail || `CAD extrusion failed (HTTP ${res.status})`);
+            }
+            const artifact = await res.json();
+            setCadExtrudeResult(artifact);
+            const boreCount = Object.keys(artifact.named_faces || {}).length;
+            setCadStatusMsg({
+                ok: true,
+                text: `B-Rep solid ready: ${(artifact.volume_m3 * 1e6).toFixed(1)} cm³, ${boreCount} tagged bore(s)`,
+            });
+            setIs3DView(true);
+        } catch (err) {
+            setCadStatusMsg({ ok: false, text: err.message });
+        } finally {
+            setIsExtrudingCad(false);
+        }
+    };
+
+    const handleQuickLoadCrankSlider = () => {
+        const asm = createCrankSliderAssembly();
+        useStore.setState({
+            objects: [],
+            shapes3D: asm.shapes3D,
+            constraints: asm.constraints,
+            boundaryConditions: asm.boundaryConditions,
+            simulationSettings: { ...useStore.getState().simulationSettings, ...asm.simulationSettings },
+            simulationPreset: 'crank_slider_v1',
+            cadExtrudeResult: null,
+            femResult: null,
+            femConvergence: null,
+            lastProvenance: {},
+            is3DView: true,
+        });
+        setCadStatusMsg({ ok: true, text: 'Loaded canonical 4-body / 4-joint Crank–Slider v1 assembly.' });
+    };
 
     const handleZoomIn = () => setZoomLevel(prev => Math.min(prev + 0.2, 4.0))
     const handleZoomOut = () => setZoomLevel(prev => Math.max(prev - 0.2, 0.25))
@@ -1544,6 +1604,15 @@ export default function DesignWorkspace() {
                             title="Delete selected (Del)">
                             <Trash2 size={16} />
                         </button>
+                        <div className="w-[1px] bg-slate-700/50 mx-1" />
+                        <button
+                            onClick={handleExtrude2DToCad}
+                            disabled={isExtrudingCad}
+                            className="px-2.5 py-1.5 rounded-lg bg-sky-600/80 hover:bg-sky-500 disabled:opacity-50 text-white text-[11px] font-medium flex items-center gap-1 cursor-pointer"
+                            title="Extrude selected 2D profile to OpenCASCADE B-Rep solid and auto-subtract interior circles as bores">
+                            <Layers size={14} />
+                            <span>{isExtrudingCad ? 'Extruding…' : '2D → CAD'}</span>
+                        </button>
                     </>
                 ) : (
                     <>
@@ -1591,6 +1660,12 @@ export default function DesignWorkspace() {
                     title={isSplitView ? 'Single View' : 'Split View'}>
                     <Layers size={16} />
                 </button>
+                <button
+                    onClick={handleQuickLoadCrankSlider}
+                    className="px-2.5 py-1.5 rounded-lg bg-emerald-700/80 hover:bg-emerald-600 text-white text-[11px] font-medium cursor-pointer"
+                    title="Load canonical motor-driven Crank–Slider v1 assembly">
+                    Crank–Slider
+                </button>
                 <div className="relative">
                     <button
                         onClick={() => setExportMenuOpen(o => !o)}
@@ -1623,6 +1698,25 @@ export default function DesignWorkspace() {
                     )}
                 </div>
             </div>
+
+            {cadStatusMsg && (
+                <div
+                    className={`absolute top-20 left-4 z-40 max-w-md px-3 py-2 rounded-lg border text-xs flex items-center gap-3 shadow-xl backdrop-blur ${
+                        cadStatusMsg.ok
+                            ? 'bg-emerald-950/90 border-emerald-500/40 text-emerald-200'
+                            : 'bg-rose-950/90 border-rose-500/40 text-rose-200'
+                    }`}
+                >
+                    <span>{cadStatusMsg.text}</span>
+                    <button
+                        onClick={() => setCadStatusMsg(null)}
+                        className="ml-auto text-slate-400 hover:text-white cursor-pointer font-bold"
+                        title="Dismiss"
+                    >
+                        ×
+                    </button>
+                </div>
+            )}
 
             {}
             <div className="absolute top-4 right-4 z-30 flex flex-col gap-2">

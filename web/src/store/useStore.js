@@ -187,7 +187,10 @@ const useStore = create(temporal((set) => ({
             selected3DIds: [],
             dependencyHashes: null,
             lastProvenance: { domains: {} },
-            staleDomains: { mesh: false, multibody: false, fem: false, reasons: [] }
+            staleDomains: { mesh: false, multibody: false, fem: false, reasons: [] },
+            femResult: null,
+            femConvergence: null,
+            cadExtrudeResult: null
         });
     },
 
@@ -979,6 +982,9 @@ const useStore = create(temporal((set) => ({
             dependencyHashes: null,
             lastProvenance: { domains: {} },
             staleDomains: { mesh: false, multibody: false, fem: false, reasons: [] },
+            femResult: null,
+            femConvergence: null,
+            cadExtrudeResult: null,
             sceneDiagnostics: result.diagnostics
         });
 
@@ -1026,8 +1032,26 @@ const useStore = create(temporal((set) => ({
     boundaryConditions: [],
     meshSettings: null,
 
+    // ── Structural FEM & 2D-to-CAD UI State (Stage 3/4 UI Wiring) ────────
+    femResult: null,
+    femConvergence: null,
+    femSettings: {
+        loadTransferMode: 'pinned_bore_quasistatic',
+        targetSafetyRatio: 2.0,
+        deformationScale: 15.0,
+        characteristicLengthMm: 6.0,
+        runConvergence: false,
+        showStressOverlay: true
+    },
+    setFemSettings: (updates) => set((state) => ({
+        femSettings: { ...state.femSettings, ...updates }
+    })),
+    setFemResult: (femResult, femConvergence = null) => set({ femResult, femConvergence }),
+    cadExtrudeResult: null,
+    setCadExtrudeResult: (cadExtrudeResult) => set({ cadExtrudeResult }),
+
     recordDomainProvenance: (domain, entry = {}) => set((state) => {
-        const currentHashes = state.dependencyHashes || computeDependencyHashes(buildCanonicalScene(state));
+        const currentHashes = state.dependencyHashes || computeDependencyHashes(buildCanonicalScene(state), { femSettings: state.femSettings });
         const snapshotHashes = entry.dependency_hashes || currentHashes;
         const resultHash = entry.result_hash || computeResultHash(domain, snapshotHashes);
         const nextProvenance = {
@@ -1051,7 +1075,7 @@ const useStore = create(temporal((set) => ({
 
     recomputeVersioning: () => {
         const state = useStore.getState();
-        const nextHashes = computeDependencyHashes(buildCanonicalScene(state));
+        const nextHashes = computeDependencyHashes(buildCanonicalScene(state), { femSettings: state.femSettings });
         const prevHashes = state.dependencyHashes;
         const hashesChanged = !prevHashes || Object.keys(nextHashes).some((k) => prevHashes[k] !== nextHashes[k]);
         const nextRevision = hashesChanged ? state.projectRevision + 1 : state.projectRevision;
@@ -1092,7 +1116,8 @@ useStore.subscribe((state, prev) => {
         state.simulationSettings === prev.simulationSettings &&
         state.forces === prev.forces &&
         state.boundaryConditions === prev.boundaryConditions &&
-        state.meshSettings === prev.meshSettings
+        state.meshSettings === prev.meshSettings &&
+        state.femSettings === prev.femSettings
     ) {
         return;
     }

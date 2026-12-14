@@ -14,11 +14,45 @@ solvers_router = APIRouter(prefix="/api", tags=["solvers"])
 
 class SubmitJobRequest(BaseModel):
     domain: str  # "mesh" | "fem" | "cad" | "multibody"
-    solver_name: str  # "gmsh_c3d10" | "calculix_ccx"
+    solver_name: str  # "gmsh_c3d10" | "calculix_ccx" | "conrod_fem_pipeline"
     config: Dict[str, Any] = {}
     dependency_hashes: Dict[str, str] = {}
     timeout_s: float = 120.0
     use_cache: bool = True
+
+
+class ConnectingRodFemRequest(BaseModel):
+    crank_radius_m: float = 0.05
+    rod_length_m: float = 0.15
+    rod_width_m: float = 0.022
+    rod_thickness_m: float = 0.012
+    crank_speed_rad_s: float = 10.0
+    max_torque_Nm: float = 50.0
+    load_transfer_mode: str = "pinned_bore_quasistatic"
+    characteristic_length_m: float = 0.006
+    run_convergence: bool = False
+    material: Dict[str, float] = {
+        "density": 7850.0,
+        "youngs_modulus_pa": 205e9,
+        "poissons_ratio": 0.29,
+        "yield_strength_pa": 310e6,
+    }
+    dependency_hashes: Dict[str, str] = {}
+    timeout_s: float = 180.0
+
+
+@solvers_router.post("/fem/connecting_rod")
+def submit_connecting_rod_fem(req: ConnectingRodFemRequest):
+    """Submit async connecting-rod CAD -> MBD -> Load Transfer -> Gmsh -> CalculiX FEM job."""
+    mgr = get_default_job_manager()
+    job = mgr.submit(
+        domain="fem",
+        solver_name="conrod_fem_pipeline",
+        config=req.model_dump(exclude={"dependency_hashes", "timeout_s"}),
+        dependency_hashes=req.dependency_hashes,
+        timeout_s=req.timeout_s,
+    )
+    return job.to_dict()
 
 
 @solvers_router.get("/solvers/capabilities")

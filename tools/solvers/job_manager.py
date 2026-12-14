@@ -114,7 +114,8 @@ class JobManager:
         else:
             payload = {"dependency_hashes": dependency_hashes, "config": config or {}}
             result_hash = sha256_hex(f"result:{domain}:{json.dumps(payload, sort_keys=True, default=str)}")
-        cache_key = sha256_hex(f"{domain}:{solver_name}:{result_hash}")
+        config_hash = sha256_hex(json.dumps(config or {}, sort_keys=True, default=str))
+        cache_key = sha256_hex(f"{domain}:{solver_name}:{result_hash}:{config_hash}")
         return result_hash, cache_key
 
     def submit(
@@ -495,6 +496,11 @@ def get_default_job_manager() -> JobManager:
             try:
                 from .calculix_adapter import CalculiXSolverAdapter
                 _DEFAULT_MANAGER.register_adapter(CalculiXSolverAdapter())
+            except Exception:
+                pass
+            try:
+                from .fem_pipeline import ConnectingRodFemPipelineAdapter
+                _DEFAULT_MANAGER.register_adapter(ConnectingRodFemPipelineAdapter())
             except Exception:
                 pass
         return _DEFAULT_MANAGER

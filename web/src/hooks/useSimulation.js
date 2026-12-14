@@ -41,7 +41,7 @@ export function useSimulation() {
       constraints: liveConstraints,
       simulationSettings: liveSettings,
     });
-    const runHashes = computeDependencyHashes(canonicalSnapshot);
+    const runHashes = computeDependencyHashes(canonicalSnapshot, { femSettings: state.femSettings });
     const runRevision = state.projectRevision ?? 0;
 
     const request = buildSimulationPayload({

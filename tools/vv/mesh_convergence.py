@@ -168,6 +168,8 @@ def run_mesh_convergence(
     h0: float = 0.008,
     refinement_ratio: float = 1.4,
     probe_name: str = "shank_fillet_probe",
+    timeout_s: float = 120.0,
+    cancel_check=None,
 ) -> MeshConvergenceReport:
     """Run 3-level Gmsh C3D10 + CalculiX static FEM study and compute multi-QoI GCI."""
     h_vals = [h0, h0 / refinement_ratio, h0 / (refinement_ratio ** 2)]
@@ -176,11 +178,22 @@ def run_mesh_convergence(
     base_dir = Path(out_dir)
 
     for idx, h in enumerate(h_vals):
+        if cancel_check and cancel_check():
+            raise RuntimeError("Mesh convergence study cancelled by user.")
         lvl_dir = base_dir / f"level_{idx}"
         mesh = mesh_step_c3d10(step_path, named_faces, out_dir=lvl_dir, characteristic_length_m=h)
         if not mesh.valid:
             raise RuntimeError(f"Meshing failed at level {idx} (h={h}): {mesh.diagnostics}")
-        fem = run_calculix_static(mesh, load_case, material, work_dir=lvl_dir)
+        if cancel_check and cancel_check():
+            raise RuntimeError("Mesh convergence study cancelled by user.")
+        fem = run_calculix_static(
+            mesh,
+            load_case,
+            material,
+            work_dir=lvl_dir,
+            timeout_s=timeout_s,
+            cancel_check=cancel_check,
+        )
         if not fem.valid:
             raise RuntimeError(f"CalculiX failed at level {idx} (h={h}): {fem.diagnostics}")
         results.append(fem.to_dict())

@@ -3,6 +3,7 @@ import { ShieldCheck, FileDown, AlertTriangle, Cpu } from 'lucide-react';
 import useStore from '../store/useStore';
 import StaleBanner from '../components/StaleBanner';
 import CrankSliderPreset from '../components/CrankSliderPreset';
+import StructuralFemPanel from '../components/StructuralFemPanel';
 
 const API_BASE = import.meta.env.VITE_API_BASE || import.meta.env.VITE_API_URL || 'http://localhost:8000';
 
@@ -11,6 +12,9 @@ export default function VerifyWorkspace({ mode = 'verify' }) {
   const dependencyHashes = useStore((s) => s.dependencyHashes);
   const simulationState = useStore((s) => s.simulationState);
   const boundaryConditions = useStore((s) => s.boundaryConditions);
+  const femResult = useStore((s) => s.femResult);
+  const femConvergence = useStore((s) => s.femConvergence);
+  const femSettings = useStore((s) => s.femSettings);
   const recomputeVersioning = useStore((s) => s.recomputeVersioning);
 
   const [capabilities, setCapabilities] = useState([]);
@@ -48,8 +52,11 @@ export default function VerifyWorkspace({ mode = 'verify' }) {
             dependency_hashes: hashes,
             solvers: {
               multibody: simulationState?.engineUsed || 'not_run',
+              ...(femResult?.valid ? { fem: femResult.solver_version || 'calculix_ccx' } : {}),
             },
-            load_transfer: { mode: boundaryConditions?.[0]?.mode || 'pinned_bore_quasistatic' },
+            load_transfer: { mode: femSettings?.loadTransferMode || boundaryConditions?.[0]?.mode || 'pinned_bore_quasistatic' },
+            ...(femResult?.valid ? { fem_summary: femResult } : {}),
+            ...(femConvergence ? { mesh_convergence: femConvergence } : {}),
             assumptions: [
               'SI units (m, kg, s, rad, N, N*m, J, Pa), right-handed Y-up.',
               'Quasi-static isotropic ductile yield ratio only; non-certified.',
@@ -86,8 +93,12 @@ export default function VerifyWorkspace({ mode = 'verify' }) {
 
       <StaleBanner />
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <CrankSliderPreset />
+        <StructuralFemPanel />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
 
         <div className="p-4 rounded-lg bg-slate-900/90 border border-slate-800 space-y-2 text-xs">
           <div className="flex items-center gap-1.5 font-semibold text-slate-100">
